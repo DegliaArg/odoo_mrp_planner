@@ -599,6 +599,23 @@
                                 </div>
                             </div>
 
+                            <!-- OFs canceladas: solo cuando la config "Cancelada" está activa
+                                 (las canceladas suman a Programado con producido 0). -->
+                            <div class="col-6" t-if="state.cmp_kpis.cancel_enabled">
+                                <div class="card o_planner_card o_planner_card_danger h-100"
+                                     style="cursor:pointer" t-on-click="onClickCmpCancelled"
+                                     t-att-title="moKpiTooltip('cmp', 'ofs_cancelled')">
+                                    <div class="card-body text-center py-3">
+                                        <i class="fa fa-ban fa-lg text-danger mb-2 d-block"/>
+                                        <div class="o_planner_number" t-esc="fmt(state.cmp_kpis.ofs_cancelled)"/>
+                                        <div class="o_planner_label">OFs canceladas</div>
+                                    </div>
+                                    <div class="card-footer p-0">
+                                        <button class="btn btn-sm btn-link w-100 py-1" t-on-click.stop="onClickCmpCancelled">Ver →</button>
+                                    </div>
+                                </div>
+                            </div>
+
                         </div>
                     </div>
 

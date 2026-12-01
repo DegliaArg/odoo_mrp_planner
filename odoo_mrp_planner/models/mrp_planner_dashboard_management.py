@@ -517,6 +517,8 @@ class MrpPlannerDashboardManagement(models.TransientModel):
             if cfg.forecast_mo_state_progress:  states.append('progress')
             if cfg.forecast_mo_state_to_close:  states.append('to_close')
             if cfg.forecast_mo_state_done:      states.append('done')
+            # OFs canceladas: qty_produced es 0, suman a Programado y 0 a Producido. Default apagado.
+            if cfg.forecast_mo_state_cancel:    states.append('cancel')
         return states or ['confirmed', 'progress', 'to_close']
 
     def _mgmt_produced_domain(self, dt_from, dt_to, company, allowed_ids, prod_wh_ids):

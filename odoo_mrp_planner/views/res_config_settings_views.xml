@@ -126,7 +126,7 @@
                                 <div class="col-6">
                                     <group string="OFs incluidas en comparativa y forecast">
                                         <div class="text-muted small border-start border-2 ps-2 mb-2">
-                                            Define qué estados de OF se suman como <b>Programado</b> tanto en <i>Producido vs. Programado</i> como en el <i>Forecast</i>. Las OFs canceladas nunca se incluyen.
+                                            Define qué estados de OF se suman como <b>Programado</b> tanto en <i>Producido vs. Programado</i> como en el <i>Forecast</i> y el <i>Resumen de Gerencia</i>. Las OFs canceladas quedan fuera salvo que active el toggle <b>Cancelada</b>.
                                         </div>
                                         <field name="forecast_mo_state_draft"
                                                string="Borrador"
@@ -148,6 +148,10 @@
                                                string="Terminada"
                                                widget="boolean_toggle"
                                                help="Incluye OFs ya cerradas en el cálculo de Programado. Útil para validar lo ejecutado contra lo planificado."/>
+                                        <field name="forecast_mo_state_cancel"
+                                               string="Cancelada"
+                                               widget="boolean_toggle"
+                                               help="Incluye OFs canceladas (p. ej. cargadas y luego dadas de baja) en el cálculo de Programado. Tienen producido 0, así que bajan el % de cumplimiento: útil para ver cuánto del plan se canceló. Apagado por defecto."/>
                                     </group>
                                     <group string="Comparativa Producido vs. Programado">
                                         <field name="comparison_date_mode" widget="radio" nolabel="1"

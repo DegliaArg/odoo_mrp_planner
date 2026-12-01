@@ -73,7 +73,7 @@ Frecuencia del cron de detección de alertas, activación global de las funcione
 Umbrales de alertas de OFs (días críticos, días por vencer, tolerancia de cantidad) y ajustes de producción:
 
 - **Quiebres de stock**: ubicación desde la que se mide el stock y columna de rotación opcional (método, meses de historial y alertas por color).
-- **Estados de OF incluidos** como "Programado" en la comparativa y el forecast (borrador / confirmada / en progreso / por cerrar / terminada).
+- **Estados de OF incluidos** como "Programado" en la comparativa, el forecast y el Resumen de Gerencia (borrador / confirmada / en progreso / por cerrar / terminada / cancelada). Las canceladas están apagadas por defecto: al activarlas suman a Programado con producido 0, bajando el cumplimiento (muestran cuánto del plan se canceló) y aparece una tarjeta "OFs canceladas" en el comparativo.
 - **Criterio de fechas de la comparativa** Producido vs. Programado: por fecha de cierre, por fecha de inicio, por solapamiento o proporcional por duración.
 
 ### Pestaña Programación *(visible solo con programación activa)*

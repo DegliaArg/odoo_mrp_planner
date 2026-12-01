@@ -381,6 +381,7 @@ Agrupa las OFs del período por producto. El criterio que determina qué OFs ent
 | Total producido  | Suma de cantidades producidas de todos los productos               |
 | % Global         | (total producido ÷ total programado) × 100, redondeado a 1 decimal; "s/plan" si hubo producido sin programado |
 | OFs terminadas   | Cantidad de OFs con estado Terminada cuya `date_finished` cae en el período. Se cuenta siempre por fecha de fin, sin importar el criterio de fechas, por lo que puede no coincidir con las OFs del comparativo de cantidades |
+| OFs canceladas   | Cantidad de OFs canceladas del período (según el criterio de fechas vigente). La tarjeta aparece **solo** si el estado Cancelada está activado en Ajustes (`forecast_mo_state_cancel`); esas OFs suman a Programado con producido 0, por lo que bajan el cumplimiento |
 
 ---
 

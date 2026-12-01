@@ -349,6 +349,8 @@ class MrpPlannerDashboardForecast(models.TransientModel):
             if cfg.forecast_mo_state_progress:  mo_states.append('progress')
             if cfg.forecast_mo_state_to_close:  mo_states.append('to_close')
             if cfg.forecast_mo_state_done:      mo_states.append('done')
+            # OFs canceladas: qty_produced es 0, suman a Programado y 0 a Producido. Default apagado.
+            if cfg.forecast_mo_state_cancel:    mo_states.append('cancel')
         if not mo_states:
             # Fallback a los estados productivos más relevantes si la config no especifica ninguno
             mo_states = ['confirmed', 'progress', 'to_close']
@@ -807,6 +809,8 @@ class MrpPlannerDashboardForecast(models.TransientModel):
             if cfg.forecast_mo_state_progress:  mo_states.append('progress')
             if cfg.forecast_mo_state_to_close:  mo_states.append('to_close')
             if cfg.forecast_mo_state_done:      mo_states.append('done')
+            # OFs canceladas: qty_produced es 0, suman a Programado y 0 a Producido. Default apagado.
+            if cfg.forecast_mo_state_cancel:    mo_states.append('cancel')
         if not mo_states:
             mo_states = ['confirmed', 'progress', 'to_close']
 

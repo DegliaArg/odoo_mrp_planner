@@ -9,7 +9,7 @@
  * @fires RPC mrp.planner.dashboard.get_request_widget_data — solicitudes de programación
  *   @returns {{ kpis: {active,calculated,reschedule,mos_delayed}, requests: ReqRow[] }}
  * @fires RPC mrp.planner.dashboard.get_comparison_data — comparativo plan vs producido
- *   @returns {{ kpis: {planned,produced,pct,ofs_done,desvio,ofs_in_progress},
+ *   @returns {{ kpis: {planned,produced,pct,ofs_done,desvio,ofs_in_progress,ofs_cancelled,cancel_enabled},
  *              items: CmpRow[], total: number, mo_mode: string }}
  * @fires RPC mrp.planner.dashboard.get_mo_warehouses — lista de almacenes disponibles
  * @listens onMounted — carga almacenes y datos iniciales
@@ -107,6 +107,7 @@ class MoDashboardWidget extends Component {
             requests:    [],
             // Comparativo
             cmp_kpis:      { planned: 0, produced: 0, pct: 0, ofs_done: 0, desvio: 0, ofs_in_progress: 0,
+                             ofs_cancelled: 0, cancel_enabled: false,
                              weight_mode: 'cost', fill_cap: true, on_target: 0, planned_products: 0, excluded: 0 },
             comparison:    [],
             cmp_total:     0,
@@ -497,6 +498,13 @@ class MoDashboardWidget extends Component {
         ]);
     }
 
+    onClickCmpCancelled() {
+        this._navigate("OFs canceladas (comparativo)", [
+            ["state", "=", "cancel"],
+            ...this._dateDomain(),
+        ]);
+    }
+
     /**
      * Dominio de OFs equivalente al alcance del comparativo: mismo criterio de
      * fechas que el backend (cmp_mode) sobre el período seleccionado, sin canceladas.
@@ -798,6 +806,8 @@ class MoDashboardWidget extends Component {
                     return `Diferencia entre lo programado y lo producido, ponderada por ${w}\nProgramado − Producido\n→ ${v(k.planned)} − ${v(k.produced)} = ${v(k.desvio)}${excLine}${this._cmpModeNote()}`;
                 case 'ofs_in_progress':
                     return `OFs con estado En progreso dentro del período seleccionado\nCampo: state = progress\n→ ${f(k.ofs_in_progress)} OFs en curso`;
+                case 'ofs_cancelled':
+                    return `OFs canceladas del período (según el criterio de fechas elegido).\nSolo se cuentan y suman a Programado porque la opción "Cancelada" está activa en Ajustes; su producido es 0, así que bajan el cumplimiento.\nCampo: state = cancel\n→ ${f(k.ofs_cancelled)} OFs canceladas`;
             }
         }
         return '';

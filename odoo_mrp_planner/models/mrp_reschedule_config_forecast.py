@@ -64,6 +64,10 @@ class MrpRescheduleConfigForecast(models.Model):
         help='Incluye OFs por cerrar en el cálculo de Programado (comparativa y forecast).')
     forecast_mo_state_done      = fields.Boolean(string='Terminada',         default=False,
         help='Incluye OFs terminadas en el cálculo de Programado (comparativa y forecast).')
+    forecast_mo_state_cancel    = fields.Boolean(string='Cancelada',         default=False,
+        help='Incluye OFs canceladas en el cálculo de Programado (comparativa, forecast y gerencia). '
+             'Una OF cancelada tiene producido 0: al incluirla suma a Programado y 0 a Producido, '
+             'bajando el % de cumplimiento (muestra cuánto se canceló del plan).')
 
     comparison_date_mode = fields.Selection([
         ('finish_date',  'Por fecha de cierre'),

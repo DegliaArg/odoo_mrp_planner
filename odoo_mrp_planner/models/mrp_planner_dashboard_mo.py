@@ -410,8 +410,10 @@ class MrpPlannerDashboardMo(models.TransientModel):
         :param search: str|None — filtro de texto sobre el nombre del producto.
         :returns: dict con:
                   - kpis (dict): planned (float), produced (float), pct (float|None, % de
-                    cumplimiento), ofs_done (int), desvio (float, planificado − producido)
-                    y ofs_in_progress (int, OFs en estado 'progress').
+                    cumplimiento), ofs_done (int), desvio (float, planificado − producido),
+                    ofs_in_progress (int, OFs en estado 'progress'), ofs_cancelled (int, OFs
+                    en estado 'cancel' del período) y cancel_enabled (bool, si la config
+                    incluye canceladas y se debe mostrar la tarjeta de canceladas).
                   - items (list[dict], página solicitada): product_id, product, uom,
                     planned_qty, produced_qty, pct por producto.
                   - total (int): cantidad de productos tras filtrar (para paginar).
@@ -444,6 +446,9 @@ class MrpPlannerDashboardMo(models.TransientModel):
             if cfg.forecast_mo_state_progress:  mo_states.append('progress')
             if cfg.forecast_mo_state_to_close:  mo_states.append('to_close')
             if cfg.forecast_mo_state_done:      mo_states.append('done')
+            # OFs canceladas: qty_produced es 0, así que suman a Programado y 0 a
+            # Producido (baja el % de cumplimiento). Default apagado.
+            if cfg.forecast_mo_state_cancel:    mo_states.append('cancel')
         if not mo_states:
             mo_states = ['confirmed', 'progress', 'to_close']
 
@@ -600,6 +605,12 @@ class MrpPlannerDashboardMo(models.TransientModel):
         bias_plan       = round((wprod - wp) / wp * 100, 1) if wp > 0 else None
         accuracy_method = (cfg.prod_plan_accuracy_method if cfg else None) or 'accuracy'
         ofs_in_progress = sum(1 for mo in all_mos if mo.state == 'progress')
+        # OFs canceladas del período. Solo son parte de all_mos cuando la config
+        # forecast_mo_state_cancel está encendida (entonces 'cancel' ∈ mo_states y
+        # suman a Programado con producido 0). El flag viaja al front para mostrar
+        # la tarjeta de canceladas únicamente cuando esa opción está activa.
+        ofs_cancelled  = sum(1 for mo in all_mos if mo.state == 'cancel')
+        cancel_enabled = bool(cfg and cfg.forecast_mo_state_cancel)
 
         if search:
             _s = search.strip().lower()
@@ -643,6 +654,8 @@ class MrpPlannerDashboardMo(models.TransientModel):
                 'bias_plan':        bias_plan,
                 'accuracy_method':  accuracy_method,
                 'ofs_in_progress':  ofs_in_progress,
+                'ofs_cancelled':    ofs_cancelled,
+                'cancel_enabled':   cancel_enabled,
                 'weight_mode':      weight_mode,
                 'fill_cap':         fill_cap,
                 'on_target':       on_target,

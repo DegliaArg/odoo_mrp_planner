@@ -199,7 +199,7 @@ Tabla mensual que compara plan de ventas, producción programada, entregas reale
 |---|---|
 | Forecast | Cantidad planificada de ventas para el mes |
 | OFs planificadas | Producción programada en OFs confirmadas/en progreso |
-| Entregado | Cantidad real despachada en movimientos de salida |
+| Cumplim. | Entregado del período según la base de salida (= card "Cumplimiento de demanda"). La columna "Entregado" física queda oculta por defecto (se usa para la precisión) |
 | Stock | Stock disponible al cierre del período |
 | Rotación | Stock promedio del período ÷ promedio mensual (en días o meses según config; método por unidades, COGS o ventas) |
 | Cobertura % | OFs planificadas ÷ Forecast (o demanda OV, configurable) × 100 |

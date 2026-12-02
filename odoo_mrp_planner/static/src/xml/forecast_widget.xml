@@ -166,7 +166,7 @@
                                             class="text-end"
                                             style="padding:3px 5px; font-size:11px; white-space:nowrap; cursor:pointer; font-weight:600; background:var(--bs-tertiary-bg, #f8f9fa);"
                                             t-on-click="() => this.setSort('total_demand_delivered')"
-                                            title="Cumplimiento de demanda: todo lo entregado de pedidos del período (cualquier fecha de entrega). Clic para ordenar.">
+                                            title="Cumplimiento de demanda: despacho físico del período por fecha de salida (misma fuente que ventas por producto; incluye salidas sin pedido y puede superar lo pedido). Clic para ordenar.">
                                             Cumplim. <i t-att-class="sortIcon('total_demand_delivered')"/>
                                         </th>
                                         <th t-if="showForecastAcc"

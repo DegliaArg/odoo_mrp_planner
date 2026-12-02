@@ -341,9 +341,9 @@ class MrpPlannerDashboardManagement(models.TransientModel):
         if not sos:
             return []
         # SIN filtro de empresa en las facturas: la facturación puede correr en una
-        # empresa distinta a la del pedido (en Capemi las OV se facturan mayormente
-        # desde otra empresa del grupo). El link sale_line_ids.order_id ya acota a los
-        # pedidos del período; filtrar por company_id hundía la tasa a ~1/4.
+        # empresa distinta a la del pedido (otra empresa del grupo). El link
+        # sale_line_ids.order_id ya acota a los pedidos del período; filtrar por
+        # company_id hundía la tasa.
         lines = self.env['account.move.line'].sudo().search_read([
             ('move_id.move_type', '=', 'out_invoice'),
             ('parent_state', '=', 'posted'),

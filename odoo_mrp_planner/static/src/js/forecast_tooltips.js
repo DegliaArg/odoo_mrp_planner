@@ -157,7 +157,7 @@ export function fcKpiTooltip(widget, key) {
             return `Entregas validadas: unidades que salieron por remitos VALIDADOS en el período, de cualquier pedido y de todos los artículos vendibles (con y sin forecast). Con el módulo de despacho activo, las que además fueron despachadas se ven en "Entregas físicas"${breakdown}`;
         }
         case 'demand_delivered':
-            return `Todo lo entregado de pedidos confirmados en el período, sin importar la fecha de entrega (todos los artículos vendibles, con y sin forecast)\n→ ${widget.fmt(widget.filteredKpis.total_demand_delivered)} Pz` + svcNote;
+            return `Despacho físico real a cliente en el período, por fecha de salida (todos los artículos vendibles, con y sin forecast). Sale de la salida física —no del pedido—, así que incluye salidas cuyo pedido fue borrado y puede superar la demanda. Misma fuente que el gráfico de ventas por producto.\n→ ${widget.fmt(widget.filteredKpis.total_demand_delivered)} Pz` + svcNote;
         case 'svc': {
             const fk = widget.filteredKpis;
             const noFcDel = fk.delivered_no_fc || 0;
@@ -188,7 +188,7 @@ export function fcKpiTooltip(widget, key) {
                 ? `\n  Entregado: ${widget.fmt(fk.total_demand_delivered - noFcDel)} con FC + ${widget.fmt(noFcDel)} sin FC = ${widget.fmt(fk.total_demand_delivered)}`
                 + `\n  Demanda:   ${widget.fmt(fk.total_so_demand - noFcDem)} con FC + ${widget.fmt(noFcDem)} sin FC = ${widget.fmt(fk.total_so_demand)}`
                 : '';
-            return `Tasa de cumplimiento: cumplimiento (pedidos del período entregados en cualquier fecha) ÷ demanda real total${noFcPart}\n→ ${widget.fmt(fk.total_demand_delivered)} ÷ ${widget.fmt(fk.total_so_demand)} × 100 = ${widget.fmtPct(fk.overall_demand_service_rate)}` + svcNote;
+            return `Tasa de cumplimiento: cumplimiento (despacho físico del período, por fecha de salida) ÷ demanda real total. Puede pasar de 100 % cuando el despacho supera lo pedido${noFcPart}\n→ ${widget.fmt(fk.total_demand_delivered)} ÷ ${widget.fmt(fk.total_so_demand)} × 100 = ${widget.fmtPct(fk.overall_demand_service_rate)}` + svcNote;
         }
     }
     return '';

@@ -72,18 +72,153 @@ class MrpPlannerDashboardForecast(models.TransientModel):
         return set()
 
     @api.model
+    def _entregado_fisico_por_producto(self, dt_from, dt_to, warehouse_ids=None,
+                                       product_ids=None, exit_basis='packing'):
+        """Despacho real (salida física a cliente) en la ventana, por producto,
+        cliente (casa matriz comercial) y mes de SALIDA.
+
+        Fuente ÚNICA de "entregado" para todos los paneles de KPIs (gráfico de
+        ventas, Forecast, Demanda insatisfecha, Análisis de clientes), para que el
+        mismo producto dé el mismo "entregado" en todos lados.
+
+        Clave: NO se ata al pedido de venta (``sale_id``). Cuenta la salida
+        aunque la OV haya sido borrada (remitos/facturas huérfanos), por eso el
+        entregado puede superar la demanda. Mide por fecha de SALIDA, no por el mes
+        del pedido, igual que el gráfico "ventas por producto".
+
+        Respeta la base de salida (Ajustes de Ventas, ``customer_exit_basis``):
+
+        - ``'packing'`` (defecto): movimientos de salida validados
+          (``stock.move.line`` done, picking saliente), por fecha de entrega
+          (``date``), a nivel compañía. Cliente = casa matriz del partner del
+          picking.
+        - ``'invoice'``: líneas de factura de cliente posteadas
+          (``account.move.line`` ``out_invoice``), por ``invoice_date``. SIN filtro
+          de empresa (la facturación puede correr en otra empresa del grupo) y SIN
+          exigir link a OV viva (así entran las facturas huérfanas). Cliente =
+          ``commercial_partner_id`` de la factura.
+
+        :param dt_from: datetime UTC naive — inicio de la ventana.
+        :param dt_to:   datetime UTC naive — fin de la ventana.
+        :param warehouse_ids: list[int] | None — solo aplica a ``'packing'``.
+        :param product_ids: iterable[int] | None — acota a esos productos
+            (p. ej. el universo de la demanda); None = todos los vendibles.
+        :param exit_basis: ``'packing'`` | ``'invoice'``.
+        :returns: dict ``{product_id: {'qty': float, 'month': {ym: qty},
+            'partner': {commercial_pid: qty}, 'partner_month': {(pid, ym): qty}}}``.
+        """
+        tz_name = self.env.context.get('tz') or self.env.user.tz or 'UTC'
+        user_tz = pytz.timezone(tz_name)
+
+        def _ym_of_dt(dt_utc):
+            """'YYYY-MM' del datetime UTC naive, en la zona del usuario."""
+            return pytz.utc.localize(dt_utc).astimezone(user_tz).strftime('%Y-%m')
+
+        out = {}
+
+        def _add(pid, part, ym, qty):
+            qty = qty or 0.0
+            d = out.get(pid)
+            if d is None:
+                d = {'qty': 0.0, 'month': {}, 'partner': {}, 'partner_month': {}}
+                out[pid] = d
+            d['qty'] += qty
+            d['month'][ym] = d['month'].get(ym, 0.0) + qty
+            if part:
+                d['partner'][part] = d['partner'].get(part, 0.0) + qty
+                _k = (part, ym)
+                d['partner_month'][_k] = d['partner_month'].get(_k, 0.0) + qty
+
+        if product_ids is not None:
+            product_ids = list(product_ids)
+            if not product_ids:
+                return out
+
+        if exit_basis == 'invoice':
+            # Facturado por fecha de factura. SIN company_id ni link a OV: captura
+            # la facturación de otra empresa del grupo y las facturas huérfanas.
+            dom = [
+                ('move_id.move_type', '=', 'out_invoice'),
+                ('parent_state', '=', 'posted'),
+                ('display_type', '=', 'product'),
+                ('product_id', '!=', False),
+                ('product_id.sale_ok', '=', True),
+                ('move_id.invoice_date', '>=', fields.Date.to_string(dt_from.date())),
+                ('move_id.invoice_date', '<=', fields.Date.to_string(dt_to.date())),
+            ]
+            if product_ids is not None:
+                dom.append(('product_id', 'in', product_ids))
+            # sudo(): el usuario de KPIs no accede a la contabilidad directamente.
+            aml = self.env['account.move.line'].sudo().search_read(
+                dom, ['product_id', 'quantity', 'move_id'])
+            move_ids = list({l['move_id'][0] for l in aml if l['move_id']})
+            move_info = {}
+            if move_ids:
+                for m in self.env['account.move'].sudo().browse(move_ids).read(
+                        ['id', 'invoice_date', 'commercial_partner_id']):
+                    move_info[m['id']] = m
+            for l in aml:
+                pid = l['product_id'][0] if l['product_id'] else False
+                mi = move_info.get(l['move_id'][0]) if l['move_id'] else None
+                if not pid or not mi or not mi.get('invoice_date'):
+                    continue
+                ym = str(mi['invoice_date'])[:7]
+                part = (mi.get('commercial_partner_id') or [False])[0]
+                _add(pid, part, ym, l['quantity'] or 0.0)
+        else:
+            dom = [
+                ('state', '=', 'done'),
+                ('picking_id.picking_type_id.code', '=', 'outgoing'),
+                ('date', '>=', fields.Datetime.to_string(dt_from)),
+                ('date', '<=', fields.Datetime.to_string(dt_to)),
+                ('product_id.sale_ok', '=', True),
+                ('company_id', '=', self.env.company.id),
+            ]
+            if warehouse_ids:
+                dom.append(('picking_id.picking_type_id.warehouse_id', 'in', list(warehouse_ids)))
+            if product_ids is not None:
+                dom.append(('product_id', 'in', product_ids))
+            # sudo(): stock.move.line no es accesible para usuarios de ventas/producción.
+            mls = self.env['stock.move.line'].sudo().search_read(
+                dom, ['product_id', 'quantity', 'date', 'picking_id'])
+            pick_ids = list({l['picking_id'][0] for l in mls if l['picking_id']})
+            pick_partner = {}
+            if pick_ids:
+                for p in self.env['stock.picking'].sudo().browse(pick_ids).read(['id', 'partner_id']):
+                    pick_partner[p['id']] = (p['partner_id'] or [False])[0]
+            # Partner del picking → casa matriz (commercial_partner_id) para unificar
+            # sucursales/contactos de entrega con la demanda, que va por casa matriz.
+            raw_partner_ids = list({v for v in pick_partner.values() if v})
+            commercial = {}
+            if raw_partner_ids:
+                for pp in self.env['res.partner'].sudo().browse(raw_partner_ids).read(
+                        ['id', 'commercial_partner_id']):
+                    commercial[pp['id']] = (pp['commercial_partner_id'] or [pp['id']])[0]
+            for l in mls:
+                pid = l['product_id'][0] if l['product_id'] else False
+                dt = l['date']
+                if not pid or not dt:
+                    continue
+                raw_part = pick_partner.get(l['picking_id'][0]) if l['picking_id'] else False
+                part = commercial.get(raw_part, raw_part)
+                _add(pid, part, _ym_of_dt(dt), l['quantity'] or 0.0)
+
+        return out
+
+    @api.model
     def _so_demand_delivered_by_product(self, period_from, period_to):
         """Demanda real y cumplimiento del período, por producto y mes.
 
-        Fuente ÚNICA compartida por el panel de Forecast (cards "Demanda real" y
-        "Cumplimiento de demanda") y por el de demanda insatisfecha, para que
-        ambos muestren siempre los mismos números.
+        Alimenta las cards "Demanda real" y "Cumplimiento de demanda" del panel de
+        Forecast (Panel de ventas).
 
         - Demanda real: unidades pedidas en órdenes de venta confirmadas cuyo
           `date_order` cae en el período (producto vendible, exclusión de
           servicios según config), a nivel compañía.
-        - Cumplimiento: entregas reales (movimientos de salida `done`) de los
-          pedidos de ese período, agrupadas por el mes de confirmación del pedido.
+        - Cumplimiento: despacho físico real a cliente del período, por mes de
+          SALIDA, tomado de la fuente única ``_entregado_fisico_por_producto`` (no
+          se ata al pedido: incluye salidas de OV borradas, puede superar la
+          demanda; respeta la base de salida embalaje/factura).
 
         :param period_from: str 'YYYY-MM' o 'YYYY-MM-DD'.
         :param period_to:   str 'YYYY-MM' o 'YYYY-MM-DD'.
@@ -164,90 +299,24 @@ class MrpPlannerDashboardForecast(models.TransientModel):
         except Exception:
             pass    # módulo sale no disponible
 
-        # ── Cumplimiento de demanda: entregas de los pedidos del período ───────
-        _period_so_ids = []
+        # ── Cumplimiento de demanda: despacho físico de la ventana ─────────────
+        # Despacho real a cliente en el período, por producto y mes de SALIDA,
+        # tomado de la fuente única ``_entregado_fisico_por_producto``. NO se ata al
+        # pedido (sale_id): cuenta la salida aunque la OV haya sido borrada
+        # (remitos/facturas huérfanos), así reconcilia con el gráfico "ventas por
+        # producto". Respeta la base de salida (embalaje/factura). Puede superar la
+        # demanda. El "entregado por mes de ENTREGA" (del_data) es otra cosa:
+        # precisión de forecast, siempre sobre la entrega física.
         try:
-            _period_sos = self.env['sale.order'].search([
-                ('state', 'in', ('sale', 'done')),
-                ('date_order', '>=', fields.Datetime.to_string(dt_from)),
-                ('date_order', '<=', fields.Datetime.to_string(dt_to)),
-                ('company_id', '=', company_id),
-            ])
-            _period_so_ids = _period_sos.ids
-            _so_to_ym = {
-                so.id: so.date_order.strftime('%Y-%m')
-                for so in _period_sos if so.date_order
-            }
-            # Base de salida (Ajustes de Ventas): el "entregado" del cumplimiento
-            # mide contra la orden de entrega validada ('packing') o contra la
-            # factura del cliente ('invoice'). Afecta la card "Cumplimiento de
-            # demanda" y la "Tasa de cumplimiento" del Forecast y el "Cumplimiento %"
-            # de Demanda insatisfecha (que comparten este método). El "entregado por
-            # mes de ENTREGA" (del_data) es otra cosa: precisión de forecast, queda
-            # siempre sobre la entrega física.
             _exit_basis = (cfg and cfg.customer_exit_basis) or 'packing'
-            if _period_so_ids and _exit_basis == 'invoice':
-                # Facturado de los pedidos del período, por producto, agrupado por el
-                # mes de confirmación del pedido (igual criterio que la entrega).
-                # SIN filtro de empresa: la facturación puede correr en una empresa
-                # distinta a la del pedido (en Capemi, las OV de "Fábrica" se facturan
-                # mayormente desde "A. GIACOMELLI S.A."). El link sale_line_ids.order_id
-                # ya acota a los pedidos del período; filtrar por company_id dejaba
-                # afuera la mayoría de las facturas y hundía la tasa.
-                _aml = self.env['account.move.line'].sudo().search_read([
-                    ('move_id.move_type', '=', 'out_invoice'),
-                    ('parent_state', '=', 'posted'),
-                    ('display_type', '=', 'product'),
-                    ('product_id.sale_ok', '=', True),
-                    ('sale_line_ids.order_id', 'in', _period_so_ids),
-                ], ['product_id', 'quantity', 'sale_line_ids'])
-                _sol_ids = {sid for l in _aml for sid in l['sale_line_ids']}
-                _sol_so = {}
-                if _sol_ids:
-                    for _s in self.env['sale.order.line'].sudo().browse(list(_sol_ids)).read(['id', 'order_id']):
-                        _sol_so[_s['id']] = _s['order_id'][0] if _s['order_id'] else None
-                for _l in _aml:
-                    _pid = _l['product_id'][0] if _l['product_id'] else False
-                    if not _pid:
-                        continue
-                    _so_id = None
-                    for sid in _l['sale_line_ids']:
-                        cand = _sol_so.get(sid)
-                        if cand in _so_to_ym:
-                            _so_id = cand
-                            break
-                    _ym = _so_to_ym.get(_so_id) if _so_id else None
-                    if _ym:
-                        demand_del_data.setdefault(_pid, {})
-                        demand_del_data[_pid][_ym] = demand_del_data[_pid].get(_ym, 0.0) + (_l['quantity'] or 0.0)
-            elif _period_so_ids:
-                demand_del_dom = [
-                    ('state', '=', 'done'),
-                    ('picking_id.picking_type_id.code', '=', 'outgoing'),
-                    ('picking_id.sale_id', 'in', _period_so_ids),
-                    ('product_id.sale_ok', '=', True),
-                    ('company_id', '=', company_id),
-                ]
-                _dd_lines = self.env['stock.move.line'].search(demand_del_dom).read(
-                    ['product_id', 'quantity', 'picking_id'])
-                _dd_pick_ids = list({ml['picking_id'][0] for ml in _dd_lines if ml['picking_id']})
-                _dd_pick_to_so = {}
-                if _dd_pick_ids:
-                    for _p in self.env['stock.picking'].browse(_dd_pick_ids).read(['id', 'sale_id']):
-                        if _p['sale_id']:
-                            _dd_pick_to_so[_p['id']] = _p['sale_id'][0]
-                for _ml in _dd_lines:
-                    _pid   = _ml['product_id'][0] if _ml['product_id'] else False
-                    _pick  = _ml['picking_id'][0]  if _ml['picking_id'] else False
-                    if not _pid or not _pick:
-                        continue
-                    _so_id = _dd_pick_to_so.get(_pick)
-                    _ym    = _so_to_ym.get(_so_id) if _so_id else None
-                    if _ym:
-                        demand_del_data.setdefault(_pid, {})
-                        demand_del_data[_pid][_ym] = demand_del_data[_pid].get(_ym, 0.0) + _ml['quantity']
+            _ent = self._entregado_fisico_por_producto(
+                dt_from, dt_to, warehouse_ids=None, exit_basis=_exit_basis)
+            for _pid, _info in _ent.items():
+                # Solo meses del rango (el helper ya acota a la ventana).
+                demand_del_data[_pid] = {ym: q for ym, q in _info['month'].items()
+                                         if ym in months}
         except Exception:
-            pass
+            _logger.exception('[Forecast] entregado físico (cumplimiento)')
 
         return so_data, demand_del_data
 

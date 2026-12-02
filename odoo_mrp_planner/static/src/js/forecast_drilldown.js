@@ -172,15 +172,15 @@ export function openDrillDemandDelivered(widget) {
     const pids = visibleProductIds(widget);
     widget.action.doAction({
         type:      'ir.actions.act_window',
-        name:      'Cumplimiento de demanda (entregas de pedidos del período)',
+        name:      'Cumplimiento de demanda (despacho físico del período)',
         res_model: 'stock.move.line',
         view_mode: 'list',
         views:     [[false, 'list']],
         domain:    [
             ['state', '=', 'done'],
             ['picking_id.picking_type_id.code', '=', 'outgoing'],
-            ['picking_id.sale_id.date_order', '>=', dateFrom],
-            ['picking_id.sale_id.date_order', '<=', dateTo],
+            ['date', '>=', dateFrom],
+            ['date', '<=', dateTo],
             ['product_id', 'in', pids],
         ],
         target: 'current',
@@ -242,11 +242,10 @@ export function openDrillDemandDeliveredNoFc(widget) {
         domain:    [
             ['state', '=', 'done'],
             ['picking_id.picking_type_id.code', '=', 'outgoing'],
-            ['picking_id.sale_id.date_order', '>=', dateFrom],
-            ['picking_id.sale_id.date_order', '<=', dateTo],
+            ['date', '>=', dateFrom],
+            ['date', '<=', dateTo],
             ['product_id.sale_ok', '=', true],
             ['product_id', 'not in', pids],
-            ...dispatchDom(dispatched),
         ],
         target: 'current',
     });

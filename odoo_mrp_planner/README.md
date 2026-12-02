@@ -31,7 +31,7 @@ Panel de control centralizado para la gestión operativa de producción.
 - Tabla mensual comparativa: forecast, OFs planificadas, entregas y stock.
 - Métricas de precisión configurables: Simple, MAPE, WAPE, WMAPE y Sesgo.
 - Exportación a Excel y edición directa de valores en celda.
-- La "Tasa de cumplimiento" y la card "Cumplimiento de demanda" siguen la Base de salida (facturado vs. entregado). La comparación forecast vs. real por mes de entrega siempre usa la entrega física (precisión de pronóstico), independientemente de la base.
+- La "Tasa de cumplimiento" y la card "Cumplimiento de demanda" miden el despacho físico real del período (por fecha de salida, de una fuente única compartida con la demanda insatisfecha y el gráfico de ventas por producto): no se atan al pedido, así que incluyen salidas cuyo pedido fue borrado y la tasa puede pasar de 100 %. Respetan la Base de salida (con base factura miden lo facturado). La comparación forecast vs. real por mes de entrega siempre usa la entrega física (precisión de pronóstico), independientemente de la base.
 
 ### Inventario
 - Panel con análisis de movimientos: recepciones, transferencias internas y cadena de entrega en todos los estados.

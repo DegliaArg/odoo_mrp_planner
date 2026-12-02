@@ -452,6 +452,35 @@ class MrpPlannerDashboardUnmet(models.TransientModel):
                 for t in self.env['product.template'].sudo().browse(_tmpl_ids).read(['id', 'x_sale_category']):
                     sale_cat_by_tmpl[t['id']] = t.get('x_sale_category') or ''
 
+            # ── 2b. Entregado físico por producto (fuente única) ─────────────
+            # El "entregado" sale del despacho físico real (salida a cliente), NO
+            # del campo de la línea: así entran las salidas cuyas OV fueron borradas
+            # y el total coincide con el gráfico "ventas por producto" y el Forecast.
+            # Como el físico no está atado a la línea, se reparte el despacho de cada
+            # producto entre SUS líneas de pedido en proporción a lo pedido. El total
+            # por producto queda exacto; el reparto por línea conserva toda la
+            # maquinaria de valorización, antigüedad y entregabilidad.
+            #
+            # La base del prorrateo es la demanda GLOBAL del producto en el período
+            # (todos los pedidos, sin los filtros cruzados): así, con un filtro por
+            # cliente, cada línea recibe su proporción del físico global del producto
+            # (y no el físico entero). Sin filtros, coincide con la demanda de lines.
+            _glob_groups = self.env['sale.order.line'].read_group(
+                [('order_id', 'in', orders.ids),
+                 ('product_id', 'in', prod_ids),
+                 ('product_id.sale_ok', '=', True)] + svc_dom,
+                ['product_id', 'product_uom_qty:sum'], ['product_id'])
+            ordered_total_by_prod = {g['product_id'][0]: (g['product_uom_qty'] or 0.0)
+                                     for g in _glob_groups if g['product_id']}
+            try:
+                _ent = self._entregado_fisico_por_producto(
+                    dt_from, dt_to, warehouse_ids=None, product_ids=prod_ids,
+                    exit_basis=cfg.get('exit_basis', 'packing'))
+                ent_by_prod = {pid: info['qty'] for pid, info in _ent.items()}
+            except Exception as e:
+                _logger.error('[UnmetDemand] entregado físico: %s', e, exc_info=True)
+                ent_by_prod = {}
+
             # ── 3. Agregación por la dimensión elegida ───────────────────────
             def _new(key, name, category='', code=''):
                 return {'key': key, 'name': name, 'category': category, 'code': code,
@@ -465,12 +494,13 @@ class MrpPlannerDashboardUnmet(models.TransientModel):
 
             # Totales del período sobre TODAS las líneas analizadas (las mismas del
             # dominio de la Demanda real):
-            #   Demanda real = Σ pedido; Cumplimiento = Σ entregado (qty_delivered,
-            #   directo del pedido, sin importar la fecha de entrega).
-            #   Pendiente = Demanda − Cumplimiento (derivación pura: pedí X, entregué
-            #   Y, debo X−Y), no una suma independiente.
+            #   Demanda real = Σ pedido; Cumplimiento = Σ entregado (despacho físico
+            #   real del producto, repartido por línea en proporción a lo pedido).
+            #   Pendiente = Σ pendiente POR LÍNEA, cada una topeada en 0 (pedido −
+            #   entregado de la línea; una sobre-entrega no compensa a otra línea).
             period_ordered   = 0.0
             period_delivered = 0.0
+            period_unmet_qty = 0.0
             period_unmet_amt = 0.0
 
             for l in lines:
@@ -478,10 +508,12 @@ class MrpPlannerDashboardUnmet(models.TransientModel):
                 pi        = prod_info.get(pid, {})
                 oid       = l['order_id'][0]
                 ordered   = l['product_uom_qty'] or 0.0
-                # Entregado hacia la demanda: se topea en 0 para no restar las
-                # devoluciones (qty_delivered negativo). Así el cumplimiento cuenta
-                # lo que salió, igual que el Forecast (movimientos de salida done).
-                delivered = max(0.0, l['qty_delivered'] or 0.0)
+                # Entregado hacia la demanda = reparto del despacho físico del
+                # producto entre sus líneas, en proporción a lo pedido. Al ser un
+                # ratio uniforme por producto, cuando el físico supera la demanda
+                # todas las líneas quedan sobre-entregadas (pendiente 0, "topeado").
+                _ot = ordered_total_by_prod.get(pid, 0.0)
+                delivered = (ent_by_prod.get(pid, 0.0) * ordered / _ot) if _ot > 0 else 0.0
                 unmet     = ordered - delivered
                 if unmet < 0:
                     unmet = 0.0
@@ -493,6 +525,7 @@ class MrpPlannerDashboardUnmet(models.TransientModel):
 
                 period_ordered   += ordered
                 period_delivered += delivered
+                period_unmet_qty += unmet
                 period_unmet_amt += unmet_amt
 
                 code = ''
@@ -542,16 +575,18 @@ class MrpPlannerDashboardUnmet(models.TransientModel):
                             d['_pend_lines'].append((_od, unmet))
 
             # ── 4. Filas: desagregación del pendiente por entidad ─────────────
-            # Pendiente por entidad = pedido − entregado (misma derivación que la
-            # card). Así la suma de la columna Pendiente de la tabla coincide con el
-            # total de la card. La valorización (unmet_amount) y la antigüedad son
-            # el detalle del backlog por línea de esa entidad.
+            # Pendiente por entidad = Σ pendiente POR LÍNEA (cada línea topeada en 0:
+            # pedido − entregado proporcional, nunca negativo). Al topear por línea
+            # —y no netear pedido − entregado de la entidad— el pendiente nunca baja
+            # por sobre-entregas de otras líneas, y la suma de la columna Pendiente
+            # coincide con el total de la card (mismo acumulador). La valorización
+            # (unmet_amount) y la antigüedad son el detalle de esas líneas pendientes.
             rows = []
             n_affected = 0   # entidades con pendiente (card "afectados"), sin importar include_all
             for d in agg.values():
                 ordered   = d['qty_ordered']
                 delivered = d['qty_delivered']
-                unmet     = ordered - delivered
+                unmet     = d['unmet_qty']
                 has_pending = unmet > 1e-6
                 if has_pending:
                     n_affected += 1
@@ -607,12 +642,14 @@ class MrpPlannerDashboardUnmet(models.TransientModel):
                         r['diagnosis'] = 'mixed'
 
             # ── 5. KPIs globales del período ─────────────────────────────────
-            # Demanda real y Cumplimiento son totales FIJOS del período (Σ pedido y
-            # Σ entregado sobre las mismas líneas, directo del pedido). Pendiente se
-            # DERIVA de ambos (Demanda − Cumplimiento): pedí X, entregué Y, debo X−Y.
-            # No dependen de la dimensión ni de los filtros de la tabla.
+            # Demanda = Σ pedido. Cumplimiento = Σ entregado (despacho físico real
+            # repartido por línea): puede superar la demanda, por eso la tasa puede
+            # pasar de 100 %. Pendiente = Σ pendiente POR LÍNEA, cada una topeada en
+            # 0 (no existe "demanda insatisfecha negativa"): así una sobre-entrega no
+            # compensa el faltante de otra línea. Son totales del período, no
+            # dependen de la dimensión ni de los filtros de la tabla.
             kpis = {
-                'total_unmet_qty':    round(period_ordered - period_delivered, 1),
+                'total_unmet_qty':    round(period_unmet_qty, 1),
                 'total_unmet_amount': round(period_unmet_amt, 2),
                 'total_ordered':      round(period_ordered, 1),
                 'total_delivered':    round(period_delivered, 1),

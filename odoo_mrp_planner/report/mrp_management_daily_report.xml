@@ -27,8 +27,8 @@
     </record>
 
     <!-- ════════════════════════════════════════════════════════════════════
-         TEMPLATE — Resumen diario (estética Capemi: one-pager ejecutivo con
-         membrete de marca, barras proporcionales, badges "Ahora" y pie propio).
+         TEMPLATE — Resumen diario (one-pager ejecutivo con membrete de marca,
+         barras proporcionales, badges "Ahora" y pie propio).
          Sin web.external_layout: header/footer propios para controlar el diseño.
     ════════════════════════════════════════════════════════════════════ -->
     <template id="report_management_daily">

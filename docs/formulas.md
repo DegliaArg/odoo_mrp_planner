@@ -772,7 +772,7 @@ VARIABLES:
 - TS = tasa de servicio (%)
 FORMULA: TS = E_tot / OV_tot * 100
 LABEL: Tasa de servicio global (%)
-CONFIG/Base de salida (§4.0): la "entrega" del numerador (y la card "Cumplimiento de demanda", que comparten el método de entregado por producto) se re-basa a facturado con base factura (qty_invoiced); con base embalaje (default) usa qty_delivered. NO cambia el "entregado por mes de ENTREGA" de la comparación forecast vs. real (precisión de pronóstico, siempre entrega física).
+CONFIG/Base de salida (§4.0): la card "Cumplimiento de demanda" mide el DESPACHO FÍSICO real del período por producto y mes de SALIDA (fuente única `_entregado_fisico_por_producto`), NO lo entregado atado al pedido: incluye salidas cuyo pedido fue borrado y puede superar la demanda (la tasa puede pasar de 100 %). Con base factura se mide por lo facturado (por invoice_date); con base embalaje (default) por los movimientos de salida validados (por fecha de entrega). NO cambia el "entregado por mes de ENTREGA" de la comparación forecast vs. real (precisión de pronóstico, siempre entrega física). Es la misma fuente que el gráfico de ventas por producto y la card "Entregado" de Demanda insatisfecha (§4.11): el mismo producto da el mismo entregado en todos los paneles.
 CONDICIONES:
 - TS >= 95 -> verde
 - 80 <= TS < 95 -> amarillo
@@ -1143,7 +1143,7 @@ LABEL: Base de salida (cumplimiento y lead time)
 CONFIG: Ajustes → Ventas → "Análisis de clientes — Medición" → grupo "Base de salida (cumplimiento y lead time)" (customer_exit_basis: packing | invoice; def packing)
 ALCANCE (fórmulas/indicadores re-basados con base factura; con base embalaje no cambia nada):
 - Análisis de clientes: Tasa de cumplimiento (§4.1), Lead time de entrega (3 métodos), Puntualidad / % a tiempo, Precio promedio entregado (§4.10), Backlog / demanda insatisfecha (§4.11, §4.12).
-- Forecast: "Tasa de servicio / cumplimiento" (§3.5) y card "Cumplimiento de demanda" — comparten el método `_so_demand_delivered_by_product`, re-basado a facturado.
+- Forecast / Panel de ventas: "Tasa de servicio / cumplimiento" (§3.5) y card "Cumplimiento de demanda" — el entregado sale de `_entregado_fisico_por_producto` (despacho físico por fecha de salida, sin atar al pedido; con base factura usa lo facturado por invoice_date). Demanda insatisfecha (§4.11) comparte esa misma fuente.
 - Gerencia: Tasa de servicio del Resumen diario (panel + PDF del mail): "pedidos trabajados" pasa a ser pedidos con ≥1 factura posteada en el período (en vez de ≥1 orden de entrega validada) y el numerador pasa a lo facturado neto de esos pedidos; el denominador (demanda pedida) no cambia.
 - Campos de línea de venta delivery_status / unmet_qty / unmet_amount son basis-aware; al cambiar la base se reprograma su recálculo (diferido/lazy).
 EXCLUSIONES (NO cambian con la base):
@@ -1310,18 +1310,22 @@ CONDICIONES:
 ---
 
 ### 4.11 Backlog pendiente (demanda insatisfecha)
-DESCRIPCION: De los pedidos confirmados del período, unidades pedidas aún sin entregar (backlog) y su valuación. Se agrega por cliente, producto o familia.
+DESCRIPCION: De los pedidos confirmados del período, unidades pedidas aún sin entregar (backlog) y su valuación. Se agrega por cliente, producto o familia. El "entregado" sale del DESPACHO FÍSICO real a cliente del período (fuente única `_entregado_fisico_por_producto`, la misma del Panel de ventas y el gráfico de ventas por producto), NO del campo de la línea: así entran las salidas cuyo pedido fue borrado y el total coincide entre paneles. Como el físico no está atado a la línea, el despacho de cada producto se REPARTE entre sus líneas de pedido en proporción a lo pedido (ratio uniforme por producto: E_prod / Σpedido_prod).
 VARIABLES:
-- q_ped_l = product_uom_qty de la línea l ; q_ent_l = qty_delivered de la línea l
+- q_ped_l = product_uom_qty de la línea l
+- E_prod = despacho físico real del producto en el período (por fecha de salida); Q_ped_prod = Σ pedido del producto en el período (demanda global, sin filtros cruzados)
+- q_ent_l = E_prod * q_ped_l / Q_ped_prod (despacho físico repartido a la línea)
 - pend_l = pendiente de la línea l ; pu_l = precio unitario (PxQ o Real)
-FORMULA: pend_l = max(0, q_ped_l - q_ent_l) ; monto_pend = sum(pend_l * pu_l)
+FORMULA: pend_l = max(0, q_ped_l - q_ent_l) ; pend_total = Σ pend_l ; monto_pend = Σ(pend_l * pu_l)
 LABEL: Pendiente / Monto pendiente
 CONFIG: Valorización monetaria de ventas (sales_amount_method)
-CONFIG/Base de salida (§4.0): lo "entregado/salido" (q_ent y, por lo tanto, el pendiente y el "Cumplimiento %") usa qty facturada (qty_invoiced) con base factura; con base embalaje (default) usa qty_delivered.
+CONFIG/Base de salida (§4.0): con base factura, E_prod se mide por lo FACTURADO (account.move.line out_invoice posteada, por invoice_date, sin link a OV viva ni filtro de empresa); con base embalaje (default) por los movimientos de salida validados (stock.move.line done saliente, por fecha de entrega).
 CONDICIONES:
-- pct_cumpl = q_ent / q_ped * 100 (entregado sobre pedido)
+- El pendiente se topea en 0 POR LÍNEA, nunca a nivel entidad: una sobre-entrega de una línea no compensa el faltante de otra. Por eso el total de Pendiente es invariante a la dimensión de agregación y la columna Pendiente de la tabla siempre suma la card.
+- pct_cumpl = q_ent / q_ped * 100 (puede pasar de 100 % cuando el despacho supera lo pedido)
 - pct_insat = pend / q_ped * 100 (cuánto de lo pedido quedó sin entregar)
 - q_ped <= 0 -> pct indefinido (—)
+- Drill-down "Entregado/Cumplimiento": abre las líneas de pedido (detalle por OV); al ser una lista nativa muestra el qty_delivered de la línea, que puede quedar por debajo del total físico de la card por las salidas sin pedido vigente (huérfanas, sin línea que mostrar).
 
 ---
 

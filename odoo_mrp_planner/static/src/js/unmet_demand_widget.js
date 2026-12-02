@@ -10,9 +10,11 @@
  *   - los de arriba afectan SOLO al gráfico (dataset chartData);
  *   - los de la segunda línea afectan el dataset de la tabla (dataset data).
  * Las cards (Demanda / Cumplimiento de demanda / Pendiente) son totales
- * FIJOS del período que llegan del backend en `data.kpis`: cierran entre sí
- * (Demanda = Cumplimiento + Pendiente) y no dependen de la dimensión ni de
- * los filtros de la tabla — la dimensión y los filtros solo desagregan el detalle.
+ * FIJOS del período que llegan del backend en `data.kpis` y no dependen de la
+ * dimensión ni de los filtros de la tabla — la dimensión y los filtros solo
+ * desagregan el detalle. El Cumplimiento es el despacho físico real del período
+ * (puede superar la Demanda) y el Pendiente se topea en 0 POR LÍNEA, así que
+ * Demanda ≠ Cumplimiento + Pendiente cuando hay sobre-entrega.
  * La tabla incluye un selector de columnas para armarla a gusto.
  *
  * RPC:

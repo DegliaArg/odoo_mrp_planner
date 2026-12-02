@@ -1143,7 +1143,7 @@ LABEL: Base de salida (cumplimiento y lead time)
 CONFIG: Ajustes → Ventas → "Análisis de clientes — Medición" → grupo "Base de salida (cumplimiento y lead time)" (customer_exit_basis: packing | invoice; def packing)
 ALCANCE (fórmulas/indicadores re-basados con base factura; con base embalaje no cambia nada):
 - Análisis de clientes: Tasa de cumplimiento (§4.1), Lead time de entrega (3 métodos), Puntualidad / % a tiempo, Precio promedio entregado (§4.10), Backlog / demanda insatisfecha (§4.11, §4.12).
-- Forecast / Panel de ventas: "Tasa de servicio / cumplimiento" (§3.5) y card "Cumplimiento de demanda" — el entregado sale de `_entregado_fisico_por_producto` (despacho físico por fecha de salida, sin atar al pedido; con base factura usa lo facturado por invoice_date). Demanda insatisfecha (§4.11) comparte esa misma fuente.
+- Forecast / Panel de ventas: "Tasa de servicio / cumplimiento" (§3.5), card "Cumplimiento de demanda" y la columna visible de entregado del detalle mensual (la física "Entregado" queda oculta por defecto, se usa solo para precisión) — el entregado sale de `_entregado_fisico_por_producto` (despacho físico por fecha de salida, sin atar al pedido; con base factura usa lo facturado por invoice_date). Demanda insatisfecha (§4.11) y el gráfico "ventas por producto" (serie "entregado") comparten esa misma fuente, para que card = detalle mensual = ventas por producto = demanda insatisfecha bajo cualquier base.
 - Gerencia: Tasa de servicio del Resumen diario (panel + PDF del mail): "pedidos trabajados" pasa a ser pedidos con ≥1 factura posteada en el período (en vez de ≥1 orden de entrega validada) y el numerador pasa a lo facturado neto de esos pedidos; el denominador (demanda pedida) no cambia.
 - Campos de línea de venta delivery_status / unmet_qty / unmet_amount son basis-aware; al cambiar la base se reprograma su recálculo (diferido/lazy).
 EXCLUSIONES (NO cambian con la base):
@@ -1319,7 +1319,7 @@ VARIABLES:
 FORMULA: pend_l = max(0, q_ped_l - q_ent_l) ; pend_total = Σ pend_l ; monto_pend = Σ(pend_l * pu_l)
 LABEL: Pendiente / Monto pendiente
 CONFIG: Valorización monetaria de ventas (sales_amount_method)
-CONFIG/Base de salida (§4.0): con base factura, E_prod se mide por lo FACTURADO (account.move.line out_invoice posteada, por invoice_date, sin link a OV viva ni filtro de empresa); con base embalaje (default) por los movimientos de salida validados (stock.move.line done saliente, por fecha de entrega).
+CONFIG/Base de salida (§4.0): con base factura, E_prod se mide por lo FACTURADO (account.move.line out_invoice posteada, por invoice_date, sin link a OV viva ni filtro de empresa) NETO de las notas de crédito que ANULAN una factura (out_refund con reversed_entry_id; las NC sueltas por ajuste de precio NO se restan, porque no siempre representan menos unidades); con base embalaje (default) por los movimientos de salida validados (stock.move.line done saliente, por fecha de entrega). Nota: el Análisis de clientes usa qty_invoiced, que netea TODAS las NC (criterio nativo) — puede diferir de esta fuente única si hay NC de ajuste de precio; coinciden cuando solo hay NC de reversión.
 CONDICIONES:
 - El pendiente se topea en 0 POR LÍNEA, nunca a nivel entidad: una sobre-entrega de una línea no compensa el faltante de otra. Por eso el total de Pendiente es invariante a la dimensión de agregación y la columna Pendiente de la tabla siempre suma la card.
 - pct_cumpl = q_ent / q_ped * 100 (puede pasar de 100 % cuando el despacho supera lo pedido)

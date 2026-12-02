@@ -93,10 +93,11 @@ class MrpPlannerDashboardForecast(models.TransientModel):
           (``date``), a nivel compañía. Cliente = casa matriz del partner del
           picking.
         - ``'invoice'``: líneas de factura de cliente posteadas
-          (``account.move.line`` ``out_invoice``), por ``invoice_date``. SIN filtro
-          de empresa (la facturación puede correr en otra empresa del grupo) y SIN
-          exigir link a OV viva (así entran las facturas huérfanas). Cliente =
-          ``commercial_partner_id`` de la factura.
+          (``account.move.line`` ``out_invoice``), por ``invoice_date``, NETAS de
+          las notas de crédito que anulan una factura (``out_refund`` con
+          ``reversed_entry_id``). SIN filtro de empresa (la facturación puede correr
+          en otra empresa del grupo) y SIN exigir link a OV viva (así entran las
+          facturas huérfanas). Cliente = ``commercial_partner_id`` de la factura.
 
         :param dt_from: datetime UTC naive — inicio de la ventana.
         :param dt_to:   datetime UTC naive — fin de la ventana.
@@ -165,6 +166,39 @@ class MrpPlannerDashboardForecast(models.TransientModel):
                 ym = str(mi['invoice_date'])[:7]
                 part = (mi.get('commercial_partner_id') or [False])[0]
                 _add(pid, part, ym, l['quantity'] or 0.0)
+            # Netea las notas de crédito que son REVERSIONES/anulaciones de factura
+            # (``reversed_entry_id`` seteado): una factura anulada no es una salida.
+            # Las NC sueltas por ajuste de precio NO se restan (no siempre
+            # representan menos unidades). Mismo criterio de ventana/producto; la
+            # cantidad se resta (``_add`` con signo negativo).
+            refund_dom = [
+                ('move_id.move_type', '=', 'out_refund'),
+                ('parent_state', '=', 'posted'),
+                ('move_id.reversed_entry_id', '!=', False),
+                ('display_type', '=', 'product'),
+                ('product_id', '!=', False),
+                ('product_id.sale_ok', '=', True),
+                ('move_id.invoice_date', '>=', fields.Date.to_string(dt_from.date())),
+                ('move_id.invoice_date', '<=', fields.Date.to_string(dt_to.date())),
+            ]
+            if product_ids is not None:
+                refund_dom.append(('product_id', 'in', product_ids))
+            rml = self.env['account.move.line'].sudo().search_read(
+                refund_dom, ['product_id', 'quantity', 'move_id'])
+            if rml:
+                r_move_ids = list({l['move_id'][0] for l in rml if l['move_id']})
+                r_move_info = {}
+                for m in self.env['account.move'].sudo().browse(r_move_ids).read(
+                        ['id', 'invoice_date', 'commercial_partner_id']):
+                    r_move_info[m['id']] = m
+                for l in rml:
+                    pid = l['product_id'][0] if l['product_id'] else False
+                    mi = r_move_info.get(l['move_id'][0]) if l['move_id'] else None
+                    if not pid or not mi or not mi.get('invoice_date'):
+                        continue
+                    ym = str(mi['invoice_date'])[:7]
+                    part = (mi.get('commercial_partner_id') or [False])[0]
+                    _add(pid, part, ym, -(l['quantity'] or 0.0))
         else:
             dom = [
                 ('state', '=', 'done'),

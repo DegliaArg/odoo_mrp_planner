@@ -174,7 +174,12 @@ class ForecastWidget extends Component {
             visibleCols: {
                 forecast:         true,
                 mos:              true,
-                delivered:        true,
+                // "Entregado" físico (del_data): oculto por defecto. Bajo base
+                // factura no coincide con la card "Cumplimiento de demanda"
+                // (facturado), y mostrarlo al lado confundía. Sigue disponible en
+                // el selector de columnas; el físico se usa siempre para la
+                // precisión de forecast (MAPE/WAPE), que no depende de la base.
+                delivered:        false,
                 demand_delivered: true,
                 stock:            true,
                 rotation:      true,

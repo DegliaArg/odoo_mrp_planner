@@ -703,6 +703,16 @@ Documentación (`README.md`, `docs/ARQUITECTURA.md`, `docs/docs.md`) actualizada
 - **Decisión (tensión aceptada):** la Demanda nace del pedido y el Entregado del despacho físico. Por diseño el entregado puede superar la demanda (tasa > 100 %) y una salida sin pedido vigente puede no tener línea que mostrar en el drill (la lista nativa de líneas reconcilia al dato por-pedido, no al total físico). Es explicable y se documenta en tooltips y §4.11.
 - **NO se tocan:** el "entregado por mes de ENTREGA" del Forecast (`del_data`, precisión de pronóstico, siempre física), el **Análisis de clientes** (su "Cumplimiento de demanda" por cliente sigue por `qty_delivered`/`qty_invoiced` de la línea, respetando la base de salida: es una métrica per-cliente, atribuible al pedido, que alimenta precio promedio y lead time) e Inventario.
 
+## Entregado físico unificado — fase 2: consistencia bajo base factura + neteo de NC (2026-12-02)
+
+**Contexto.** Rama `18.0-dev`. La fase 1 unificó el entregado de la card "Cumplimiento de demanda" (Panel de ventas) y de Demanda insatisfecha en `_entregado_fisico_por_producto` (respeta la base de salida). Pero dos superficies más de "entregado" seguían hardcodeadas a la salida física (ignoraban la base): el **gráfico "ventas por producto"** y la **columna "Entregado" del detalle mensual del forecast**. Con base factura, la card (facturado) no cuadraba con esas dos (físico) → reaparecía el "card ≠ detalle".
+
+- ✅ **Gráfico "ventas por producto" (`get_sales_chart_data`, serie "entregado"):** pasa a la fuente única `_entregado_fisico_por_producto` (respeta la base). Con base embalaje da lo mismo que antes (salida física); con base factura da lo facturado.
+- ✅ **Columna "Entregado" física del detalle mensual del forecast:** oculta por defecto (sigue en el selector de columnas). La columna visible de entregado del detalle es "Cumplim." (facturado/exit_basis), que ya coincide con la card. El físico (`del_data`) queda solo interno para la **precisión de forecast** (MAPE/WAPE), que debe seguir midiendo forecast vs. entrega física real, independientemente de la base — **NO se tocó**.
+- ✅ **Neteo de notas de crédito (base factura):** la rama `invoice` del helper resta las NC que **anulan una factura** (`out_refund` con `reversed_entry_id` seteado), por producto y por `invoice_date` en la ventana. **Decisión:** se restan solo las reversiones/anulaciones (típicamente errores de facturación), NO las NC sueltas por ajuste de precio (que no siempre representan menos unidades). Como todo pasa por el helper, el neteo fluye a card + detalle + ventas por producto + demanda insatisfecha a la vez.
+- **Divergencia aceptada (documentada):** el Análisis de clientes usa `qty_invoiced`, que netea TODAS las NC (criterio nativo); la fuente única netea solo reversiones. Coinciden salvo que haya NC de ajuste de precio. Son paneles distintos (per-cliente line-based vs. físico por producto).
+- **Resultado:** bajo CUALQUIER base, card "Cumplimiento" = detalle mensual visible = "ventas por producto" = demanda insatisfecha.
+
 ## Backlog post-producción
 
 - **Umbrales de % hardcodeados** en forecast/comparativo (95/80 y 90/50) vs. los

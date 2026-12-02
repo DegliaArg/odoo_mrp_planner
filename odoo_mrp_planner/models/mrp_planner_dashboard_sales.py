@@ -134,37 +134,34 @@ class MrpPlannerDashboardSales(models.TransientModel):
                 _logger.error('[SalesChart] Error al leer sale.order.line: %s', e, exc_info=True)
                 raise
         else:
-            domain = [
-                ('state', '=', 'done'),
-                ('picking_id.picking_type_code', '=', 'outgoing'),
-                ('date', '>=', date_from + ' 00:00:00'),
-                ('date', '<=', date_to + ' 23:59:59'),
-                ('product_id', '!=', False),
-                ('product_id.sale_ok', '=', True),
-                ('company_id', '=', company_id),
-            ]
-            if allowed_ids is not None:
-                domain.append(('picking_id.picking_type_id.warehouse_id', 'in', allowed_ids))
+            # "Entregado" = despacho real respetando la base de salida: con embalaje,
+            # movimientos de salida físicos; con factura, lo facturado neto de notas
+            # de crédito. Sale de la fuente ÚNICA ``_entregado_fisico_por_producto``,
+            # la misma del Panel de ventas y Demanda insatisfecha, para que el mismo
+            # producto dé el mismo entregado en todos los paneles bajo cualquier base.
+            _cfg = self.env['mrp.reschedule.config'].get_config()
+            _exit_basis = (_cfg and _cfg.customer_exit_basis) or 'packing'
+            _ent_wh = allowed_ids if allowed_ids is not None else None
+            _ent_pids = None
             if product_categ_id:
-                domain.append(('product_id.categ_id', '=', int(product_categ_id)))
-            # sudo(): stock.move.line no es accesible para usuarios de ventas/producción sin permisos de inventario
-            groups = self.env['stock.move.line'].sudo().read_group(
-                domain,
-                ['product_id', 'quantity:sum'],
-                ['product_id'],
-            )
-            # D-02: batch-load product→template mapping; evita un browse individual por fila de read_group
-            sml_prod_ids = [g['product_id'][0] for g in groups if g['product_id']]
-            sml_tmpl_map = {r['id']: r['product_tmpl_id'][0]
-                            for r in self.env['product.product'].sudo().browse(sml_prod_ids)
-                            .read(['id', 'product_tmpl_id'])} if sml_prod_ids else {}
-            for g in groups:
-                if not g['product_id']:
-                    continue
-                tid = sml_tmpl_map.get(g['product_id'][0])
+                _ent_pids = self.env['product.product'].sudo().search(
+                    [('categ_id', '=', int(product_categ_id))]).ids
+            # Mismas cotas naïve que el dominio histórico del gráfico (campo date en UTC).
+            _dt_from = datetime.strptime(date_from, '%Y-%m-%d')
+            _dt_to   = datetime.strptime(date_to,   '%Y-%m-%d').replace(hour=23, minute=59, second=59)
+            ent = self._entregado_fisico_por_producto(
+                _dt_from, _dt_to, warehouse_ids=_ent_wh,
+                product_ids=_ent_pids, exit_basis=_exit_basis)
+            # D-02: batch-load product→template mapping; evita un browse individual por producto
+            ent_prod_ids = list(ent.keys())
+            ent_tmpl_map = {r['id']: r['product_tmpl_id'][0]
+                            for r in self.env['product.product'].sudo().browse(ent_prod_ids)
+                            .read(['id', 'product_tmpl_id'])} if ent_prod_ids else {}
+            for pid, info in ent.items():
+                tid = ent_tmpl_map.get(pid)
                 if not tid:
                     continue
-                tmpl_qty[tid] = tmpl_qty.get(tid, 0.0) + (g['quantity'] or 0.0)
+                tmpl_qty[tid] = tmpl_qty.get(tid, 0.0) + (info['qty'] or 0.0)
 
         if not tmpl_qty:
             return []

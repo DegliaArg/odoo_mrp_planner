@@ -284,15 +284,8 @@ class MrpPlannerDashboardUnmet(models.TransientModel):
             # ── Info de clientes (categoría + unificación por casa matriz) ────
             # Reusa el mismo criterio del análisis de clientes: unifica por
             # dígitos del CUIT (flag customer_unify_by_vat) y muestra la casa
-            # matriz como nombre.
-            #
-            # La clave de cliente se arma siempre que la vista esté "scopeada" por
-            # cliente — dimensión 'customer' o filtro cruzado por cliente — porque
-            # ahí el entregado se atribuye al MISMO cliente que la demanda, leyendo
-            # el desglose por cliente del físico (sin prorrateo entre clientes). El
-            # nombre y la categoría de la casa matriz solo hacen falta cuando las
-            # filas SON clientes (dimensión 'customer').
-            customer_scoped = (dimension == 'customer') or (cf_customer is not None)
+            # matriz como nombre. Solo hace falta cuando las filas SON clientes
+            # (dimensión 'customer'): la clave agrupa sus líneas por casa matriz.
             unify = bool(cfg.get('unify_by_vat'))
             partner_ids = list({p[0] for p in order_partner.values() if p[0]})
             pinfo = {}
@@ -309,14 +302,13 @@ class MrpPlannerDashboardUnmet(models.TransientModel):
             cust_key_by_pid  = {}
             cust_name_by_key = {}
             cust_cat_by_key  = {}
-            if customer_scoped:
+            if dimension == 'customer':
                 groups = {}
                 for pid in partner_ids:
                     vk = _vat_digits(pid) if unify else ''
                     key = vk or ('p%s' % pid)
                     cust_key_by_pid[pid] = key
                     groups.setdefault(key, []).append(pid)
-            if dimension == 'customer':
                 for key, pids_g in groups.items():
                     # Nombre = casa matriz: un miembro raíz (sin parent) o el
                     # parent común; si no, el partner de mayor id como fallback.
@@ -383,100 +375,6 @@ class MrpPlannerDashboardUnmet(models.TransientModel):
                 for t in self.env['product.template'].sudo().browse(_tmpl_ids).read(['id', 'x_sale_category']):
                     sale_cat_by_tmpl[t['id']] = t.get('x_sale_category') or ''
 
-            # ── 2b. Entregado físico por producto (fuente única) ─────────────
-            # El "entregado" sale del despacho físico real (salida a cliente), NO
-            # del campo de la línea: así entran las salidas cuyas OV fueron borradas
-            # y el total coincide con el gráfico "ventas por producto" y el Forecast.
-            # ``_entregado_fisico_por_producto`` ya devuelve, además del total por
-            # producto (``info['qty']``), el desglose por cliente (``info['partner']``,
-            # ``commercial_partner_id`` netado de NC y según exit_basis).
-            #
-            # Atribución del entregado a cada celda:
-            #   • Vista SIN scope de cliente (dimensión producto/familia, global): el
-            #     entregado del producto es su físico TOTAL ``info['qty']`` y se reparte
-            #     entre SUS líneas en proporción a la demanda GLOBAL del producto (sin
-            #     los filtros cruzados). Coincide con Forecast/Ventas — comportamiento
-            #     histórico, intacto.
-            #   • Vista CON scope de cliente (dimensión 'customer', o filtro cruzado por
-            #     cliente): el entregado de cada (cliente, producto) es el físico REAL
-            #     de ese cliente ``info['partner'][clave_cliente]`` (no un prorrateo de
-            #     la demanda). Se reparte entre las líneas de ESE cliente para ese
-            #     producto en proporción a lo que pidió, de modo que el total de la
-            #     celda queda exacto (entero) y cada línea conserva su pendiente
-            #     topeado en 0.
-            # En ambos casos se reparte por línea solo para calcular el pendiente por
-            # línea; el total de la celda es la suma (= físico atribuido).
-            _glob_groups = self.env['sale.order.line'].read_group(
-                [('order_id', 'in', orders.ids),
-                 ('product_id', 'in', prod_ids),
-                 ('product_id.sale_ok', '=', True)] + svc_dom,
-                ['product_id', 'product_uom_qty:sum'], ['product_id'])
-            ordered_total_by_prod = {g['product_id'][0]: (g['product_uom_qty'] or 0.0)
-                                     for g in _glob_groups if g['product_id']}
-            ent_by_prod = {}            # {pid: físico TOTAL} — vista global
-            phys_by_key_prod = {}       # {(clave_cliente, pid): físico del cliente}
-            try:
-                _ent = self._entregado_fisico_por_producto(
-                    dt_from, dt_to, warehouse_ids=None, product_ids=prod_ids,
-                    exit_basis=cfg.get('exit_basis', 'packing'))
-                ent_by_prod = {pid: info['qty'] for pid, info in _ent.items()}
-                if customer_scoped:
-                    # El físico se atribuye por ``commercial_partner_id``; hay que
-                    # mapearlo a la MISMA clave de cliente que la demanda
-                    # (``cust_key_by_pid``, unificada por CUIT si ``unify_by_vat``).
-                    # Para los partners del físico que no son partner de ningún
-                    # pedido del período falta leer su CUIT.
-                    phys_pids = {part for info in _ent.values()
-                                 for part in info['partner'] if part}
-                    _missing = [p for p in phys_pids if p not in pinfo]
-                    if _missing:
-                        for p in self.env['res.partner'].sudo().browse(_missing).read(['id', 'vat']):
-                            pinfo.setdefault(p['id'], p)
-
-                    def _phys_cust_key(cpid):
-                        # Mismo criterio que la demanda: match directo contra un
-                        # partner de pedido, si no por dígitos de CUIT (unify), si no
-                        # clave propia.
-                        if cpid in cust_key_by_pid:
-                            return cust_key_by_pid[cpid]
-                        if unify:
-                            vk = _vat_digits(cpid)
-                            if vk:
-                                return vk
-                        return 'p%s' % cpid
-
-                    _orphan_phys = 0.0   # físico sin partner (huérfanos) — diagnóstico
-                    for pid, info in _ent.items():
-                        _assigned = 0.0
-                        for part, qty in info['partner'].items():
-                            if not part:
-                                continue
-                            k = _phys_cust_key(part)
-                            phys_by_key_prod[(k, pid)] = phys_by_key_prod.get((k, pid), 0.0) + qty
-                            _assigned += qty
-                        # Físico sin ``commercial_partner_id`` (facturas/remitos
-                        # huérfanos): no se puede atribuir a un cliente → queda fuera
-                        # de la vista por-cliente (sí cuenta en la vista global).
-                        _orphan_phys += (info['qty'] or 0.0) - _assigned
-                    if _orphan_phys > 1e-6:
-                        _logger.info('[UnmetDemand] físico sin partner (fuera de la '
-                                     'vista por-cliente): %.2f u', _orphan_phys)
-            except Exception as e:
-                _logger.error('[UnmetDemand] entregado físico: %s', e, exc_info=True)
-                ent_by_prod = {}
-
-            # Demanda por (clave_cliente, producto) sobre las líneas analizadas: base
-            # del reparto del físico del cliente entre SUS líneas del producto. Solo
-            # se arma en vistas con scope de cliente.
-            ordered_total_by_keyprod = {}
-            if customer_scoped:
-                for l in lines:
-                    _p = order_partner.get(l['order_id'][0]) or (0, '')
-                    _ck = cust_key_by_pid.get(_p[0], 'p%s' % _p[0])
-                    _kk = (_ck, l['product_id'][0])
-                    ordered_total_by_keyprod[_kk] = (ordered_total_by_keyprod.get(_kk, 0.0)
-                                                     + (l['product_uom_qty'] or 0.0))
-
             # ── 3. Agregación por la dimensión elegida ───────────────────────
             def _new(key, name, category='', code=''):
                 return {'key': key, 'name': name, 'category': category, 'code': code,
@@ -490,12 +388,14 @@ class MrpPlannerDashboardUnmet(models.TransientModel):
 
             # Totales del período sobre TODAS las líneas analizadas (las mismas del
             # dominio de la Demanda real):
-            #   Demanda real = Σ pedido; Cumplimiento = Σ entregado (despacho físico
-            #   real atribuido al cliente cuando la vista tiene scope de cliente, o
-            #   físico total del producto en la vista global; repartido por línea en
-            #   proporción a lo pedido dentro del grupo).
-            #   Pendiente = Σ pendiente POR LÍNEA, cada una topeada en 0 (pedido −
-            #   entregado de la línea; una sobre-entrega no compensa a otra línea).
+            #   Demanda real = Σ pedido; Cumplimiento = Σ entregado POR LÍNEA (lo
+            #   facturado/entregado de la propia línea según base de salida, eje
+            #   PEDIDO — igual que el Análisis de clientes). Pendiente = Σ pendiente
+            #   POR LÍNEA, cada una topeada en 0 (pedido − entregado de la línea; una
+            #   sobre-entrega no compensa a otra línea).
+            # Al ser el entregado un valor fijo por línea (no un prorrateo del físico),
+            # Demanda, Cumplimiento y Pendiente son IDÉNTICOS agrupando por cliente,
+            # producto o familia, y Cumplimiento + Pendiente = Demanda.
             period_ordered   = 0.0
             period_delivered = 0.0
             period_unmet_qty = 0.0
@@ -507,36 +407,10 @@ class MrpPlannerDashboardUnmet(models.TransientModel):
                 oid       = l['order_id'][0]
                 ordered   = l['product_uom_qty'] or 0.0
                 partner   = order_partner.get(oid) or (0, '')
-                # Entregado hacia la demanda = reparto del físico entre las líneas
-                # del grupo, en proporción a lo pedido. El "pool" y su demanda de
-                # referencia dependen del scope:
-                #   • con scope de cliente: físico REAL del cliente para el producto
-                #     (info['partner'][clave]) repartido entre las líneas de ESE
-                #     cliente para el producto → atribución correcta, sin prorrateo
-                #     entre clientes.
-                #   • global: físico TOTAL del producto repartido entre todas sus
-                #     líneas según la demanda global (histórico, intacto).
-                # Como es un ratio uniforme dentro del grupo, cuando el físico supera
-                # la demanda del grupo todas sus líneas quedan sobre-entregadas
-                # (pendiente 0, "topeado").
-                if customer_scoped:
-                    # Gate al universo de demanda: la vista producto solo entrega
-                    # físico de pids con ordered_total_by_prod[pid] > 0 (ahí tiene
-                    # denom; fuera de eso da 0). La vista cliente debe tratar esos
-                    # pids borde IGUAL (sin entregado), para que el gran total por
-                    # cliente cuadre con el de producto. Sin el gate, un pid con
-                    # línea pero fuera del read_group de demanda recibía físico solo
-                    # por cliente → residual negativo y total cliente por encima.
-                    if ordered_total_by_prod.get(pid, 0.0) <= 0:
-                        _pool = 0.0; _denom = 0.0
-                    else:
-                        _ck    = cust_key_by_pid.get(partner[0], 'p%s' % partner[0])
-                        _pool  = phys_by_key_prod.get((_ck, pid), 0.0)
-                        _denom = ordered_total_by_keyprod.get((_ck, pid), 0.0)
-                else:
-                    _pool  = ent_by_prod.get(pid, 0.0)
-                    _denom = ordered_total_by_prod.get(pid, 0.0)
-                delivered = (_pool * ordered / _denom) if _denom > 0 else 0.0
+                # Entregado de la línea = lo salido de ESA línea según base de salida
+                # (``qty_delivered`` ya normalizado a qty_invoiced con base factura),
+                # topeado en 0 (devoluciones/NC no cuentan como entregado negativo).
+                delivered = max(0.0, l['qty_delivered'] or 0.0)
                 unmet     = ordered - delivered
                 if unmet < 0:
                     unmet = 0.0
@@ -635,63 +509,6 @@ class MrpPlannerDashboardUnmet(models.TransientModel):
 
             rows.sort(key=lambda r: r['unmet_amount'], reverse=True)
 
-            # ── 4c. Fila residual "Sin pedido en el período / ajustes" ────────
-            # Solo en la vista por cliente SIN filtro de cliente. La vista por cliente
-            # atribuye a cada cliente SU físico real (info['partner']); el físico de
-            # clientes sin pedido del producto en el período (OV borradas, facturación
-            # de grupo) + el físico sin commercial_partner_id (huérfano) queda sin
-            # cliente-con-línea al cual sumarse. Esta fila absorbe ese residual para que
-            # el total entregado por cliente cuadre con el total por producto (vista
-            # global) y con "Ventas por producto"/Forecast.
-            #
-            # El residual puede ser de CUALQUIER signo:
-            #   • POSITIVO: físico (salidas) a clientes sin pedido → el total por
-            #     cliente sería MENOR que el del producto; la fila lo sube.
-            #   • NEGATIVO: NC netas (notas de crédito de reversión) cuyo
-            #     commercial_partner NO tiene pedido de ese producto en el período.
-            #     `_entregado_fisico_por_producto` resta esa NC del total info['qty'],
-            #     pero en la vista por cliente queda en una clave sin línea (denom 0) y
-            #     NO se descuenta del acumulado → el total por cliente sería MAYOR que
-            #     el del producto; la fila (negativa) lo baja.
-            # No es un cliente afectado: pedido 0, pendiente 0, no cuenta en "afectados"
-            # (n_affected) ni modifica la demanda.
-            #
-            # NO se agrega cuando hay filtro a un cliente puntual (cf_customer): ahí el
-            # total ES el físico de ese cliente y es correcto que difiera del producto.
-            # Tampoco toca la vista global (dimensión producto/familia).
-            if dimension == 'customer' and cf_customer is None:
-                # Total de la vista producto (= Ventas/Forecast) sobre el universo de
-                # demanda: Σ físico total de los productos con demanda en el período.
-                _product_total = sum((ent_by_prod.get(pid, 0.0) or 0.0)
-                                     for pid, _ot in ordered_total_by_prod.items() if _ot > 0)
-                # Residual contra el acumulador real: period_delivered (en la vista
-                # cliente, en este punto) es exactamente la suma del entregado de todas
-                # las filas de cliente, ya gateado al universo de demanda. Su diferencia
-                # con el total por producto es el físico/NC de clientes sin línea.
-                _residual = _product_total - period_delivered
-                if abs(_residual) > 1e-6:
-                    # El KPI global de entregado/cumplimiento cierra con la vista
-                    # producto (el residual puede bajar el total si es NC neta).
-                    period_delivered += _residual
-                    rows.append({
-                        'key':             '__sin_pedido__',
-                        'name':            _('Sin pedido en el período / ajustes'),
-                        'code':            '',
-                        'category':        '',
-                        'qty_ordered':     0.0,
-                        'qty_delivered':   round(_residual, 1),
-                        'unmet_qty':       0.0,
-                        'unmet_amount':    0.0,
-                        'fulfillment_pct': None,
-                        'unmet_pct':       None,
-                        'affected_orders': 0,
-                        'cross_count':     0,
-                        'pending_age_weighted': None,
-                        'pending_age_oldest':   0,
-                        'pending_age':          None,
-                        'is_residual':     True,
-                    })
-
             # ── 4b. Situación por fila = entregabilidad histórica (solo producto) ──
             # Por cada pedido pendiente se cuentan los días de su ventana en que el
             # stock alcanzaba para cubrirlo; la columna resume "durante X de los Y
@@ -721,14 +538,13 @@ class MrpPlannerDashboardUnmet(models.TransientModel):
                         r['diagnosis'] = 'mixed'
 
             # ── 5. KPIs globales del período ─────────────────────────────────
-            # Demanda = Σ pedido. Cumplimiento = Σ entregado (despacho físico real:
-            # atribuido al cliente en vistas con scope de cliente, total del producto
-            # en la vista global; repartido por línea): puede superar la demanda, por
-            # eso la tasa puede pasar de 100 %. Pendiente = Σ pendiente POR LÍNEA, cada
-            # una topeada en 0 (no existe "demanda insatisfecha negativa"): así una
-            # sobre-entrega no compensa el faltante de otra línea. Son totales del
-            # período; dependen del scope de cliente (dimensión/filtro) pero no de la
-            # dimensión de agregación en sí.
+            # Demanda = Σ pedido. Cumplimiento = Σ entregado POR LÍNEA (facturado/
+            # entregado de la propia línea según base de salida, eje PEDIDO): nunca
+            # supera la demanda, por eso la tasa queda ≤ 100 %. Pendiente = Σ pendiente
+            # POR LÍNEA, cada una topeada en 0 (no existe "demanda insatisfecha
+            # negativa"): así una sobre-entrega no compensa el faltante de otra línea.
+            # Cumplimiento + Pendiente = Demanda. Son totales del período, idénticos
+            # para cualquier dimensión de agregación (cliente/producto/familia).
             kpis = {
                 'total_unmet_qty':    round(period_unmet_qty, 1),
                 'total_unmet_amount': round(period_unmet_amt, 2),

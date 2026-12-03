@@ -698,9 +698,56 @@ class MrpPlannerDashboardUnmet(models.TransientModel):
                     'pending_age_oldest':   d['_age_oldest'],
                     'pending_age':          (round(d['_age_num'] / d['_age_den'], 1) if d['_age_den'] > 0 else None)
                                             if age_method == 'weighted' else d['_age_oldest'],
+                    'is_residual':     False,
                 })
 
             rows.sort(key=lambda r: r['unmet_amount'], reverse=True)
+
+            # ── 4c. Fila residual "Sin pedido en el período / otros" ──────────
+            # Solo en la vista por cliente SIN filtro de cliente. La vista por cliente
+            # atribuye a cada cliente SU físico real (info['partner']); el físico que
+            # salió a clientes sin pedido del producto en el período (OV borradas,
+            # facturación de grupo) + el físico sin commercial_partner_id (huérfano)
+            # queda sin cliente al cual sumarse. Sin esta fila, el total entregado por
+            # cliente sería MENOR que el total por producto (vista global) y rompería
+            # el tie-out con "Ventas por producto"/Forecast. Esta fila absorbe ese
+            # residual para que el total por cliente vuelva a cuadrar con el total por
+            # producto. No es un cliente afectado: pedido 0, pendiente 0, no cuenta en
+            # "afectados" (n_affected) ni modifica la demanda.
+            #
+            # NO se agrega cuando hay filtro a un cliente puntual (cf_customer): ahí el
+            # total ES el físico de ese cliente y es correcto que sea menor al del
+            # producto. Tampoco toca la vista global (dimensión producto/familia).
+            if dimension == 'customer' and cf_customer is None:
+                # Total de la vista producto (= Ventas/Forecast) sobre el universo de
+                # demanda: Σ físico total de los productos con demanda en el período.
+                _product_total = sum((ent_by_prod.get(pid, 0.0) or 0.0)
+                                     for pid, _ot in ordered_total_by_prod.items() if _ot > 0)
+                # Físico ya atribuido a (cliente, producto) con línea (= vista cliente,
+                # == period_delivered antes de sumar el residual).
+                _attributed = sum(phys_by_key_prod.get(kk, 0.0) for kk in ordered_total_by_keyprod)
+                _residual = _product_total - _attributed
+                if _residual > 1e-6:
+                    # El KPI global de entregado/cumplimiento cierra con la vista producto.
+                    period_delivered += _residual
+                    rows.append({
+                        'key':             '__sin_pedido__',
+                        'name':            _('Sin pedido en el período / otros'),
+                        'code':            '',
+                        'category':        '',
+                        'qty_ordered':     0.0,
+                        'qty_delivered':   round(_residual, 1),
+                        'unmet_qty':       0.0,
+                        'unmet_amount':    0.0,
+                        'fulfillment_pct': None,
+                        'unmet_pct':       None,
+                        'affected_orders': 0,
+                        'cross_count':     0,
+                        'pending_age_weighted': None,
+                        'pending_age_oldest':   0,
+                        'pending_age':          None,
+                        'is_residual':     True,
+                    })
 
             # ── 4b. Situación por fila = entregabilidad histórica (solo producto) ──
             # Por cada pedido pendiente se cuentan los días de su ventana en que el

@@ -12,9 +12,9 @@
  * Las cards (Demanda / Cumplimiento de demanda / Pendiente) son totales
  * FIJOS del período que llegan del backend en `data.kpis` y no dependen de la
  * dimensión ni de los filtros de la tabla — la dimensión y los filtros solo
- * desagregan el detalle. El Cumplimiento es el despacho físico real del período
- * (puede superar la Demanda) y el Pendiente se topea en 0 POR LÍNEA, así que
- * Demanda ≠ Cumplimiento + Pendiente cuando hay sobre-entrega.
+ * desagregan el detalle. El Cumplimiento es lo entregado de la propia línea del
+ * pedido (eje PEDIDO, según base de salida; = Análisis de clientes), así que nunca
+ * supera la Demanda y Cumplimiento + Pendiente = Demanda.
  * La tabla incluye un selector de columnas para armarla a gusto.
  *
  * RPC:
@@ -844,11 +844,11 @@ class UnmetDemandWidget extends Component {
             case "total_unmet_qty":
                 return `Pendiente del período: suma del faltante POR LÍNEA, cada una topeada en 0 (pedido − entregado de la línea; una sobre-entrega no compensa el faltante de otra)\n→ ${f(k.total_unmet_qty)} u.\nSe desagrega por cliente/producto/familia en la tabla.`;
             case "fulfillment_pct":
-                return `Tasa de cumplimiento del período\nCumplimiento de demanda ÷ Demanda × 100\n→ ${f(k.total_delivered)} ÷ ${f(k.total_ordered)} = ${p(k.fulfillment_pct)}\nPuede pasar de 100 % cuando el despacho supera lo pedido. Total del período; no depende de la dimensión ni de los filtros de la tabla.`;
+                return `Tasa de cumplimiento del período\nCumplimiento de demanda ÷ Demanda × 100\n→ ${f(k.total_delivered)} ÷ ${f(k.total_ordered)} = ${p(k.fulfillment_pct)}\nNunca pasa de 100 % (el entregado de la línea no supera lo pedido). Total del período; no depende de la dimensión ni de los filtros de la tabla.`;
             case "total_ordered":
                 return `Demanda del período: unidades pedidas en pedidos de venta confirmados\n→ ${f(k.total_ordered)} u.\nTotal del período; no depende de la dimensión ni de los filtros de la tabla.`;
             case "total_delivered":
-                return `Cumplimiento de demanda del período: despacho físico real a cliente por fecha de salida, repartido entre las líneas de pedido del producto. Sale de la salida física —no del campo de la línea—, así que incluye salidas cuyo pedido fue borrado y puede superar la demanda. Misma fuente que el Panel de ventas y el gráfico de ventas por producto\n→ ${f(k.total_delivered)} u.\nTotal del período; no depende de la dimensión ni de los filtros de la tabla.`;
+                return `Cumplimiento de demanda del período: de las líneas de los pedidos del período, lo entregado de la propia línea según base de salida (lo facturado con base factura, lo entregado físico con base embalaje), SIN importar la fecha de factura/entrega. Eje PEDIDO, igual que el Análisis de clientes: nunca supera la demanda y Cumplimiento + Pendiente = Demanda\n→ ${f(k.total_delivered)} u.\nTotal del período; no depende de la dimensión ni de los filtros de la tabla.`;
             case "total_rows":
                 return `${this.dimensionPlural} con al menos una unidad pendiente en el período\n→ ${f(k.total_rows)}`;
             default:

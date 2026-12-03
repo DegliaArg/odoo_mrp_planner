@@ -168,20 +168,24 @@ export function openDrillDeliveredByOrderMonth(widget, ymKey, label, dispatched 
 }
 
 export function openDrillDemandDelivered(widget) {
+    // Cumplimiento por eje PEDIDO: son las MISMAS líneas de pedido del período que
+    // la Demanda real (mismo dominio que openDrillSoDemand), vistas por su
+    // entregado/facturado. La lista nativa de sale.order.line muestra pedido y
+    // entregado/facturado por línea → suma lo mismo que la card.
     const { dateFrom, dateTo } = periodDateRange(widget);
     const pids = visibleProductIds(widget);
     widget.action.doAction({
         type:      'ir.actions.act_window',
-        name:      'Cumplimiento de demanda (despacho físico del período)',
-        res_model: 'stock.move.line',
+        name:      'Cumplimiento de demanda (líneas de pedido del período)',
+        res_model: 'sale.order.line',
         view_mode: 'list',
         views:     [[false, 'list']],
         domain:    [
-            ['state', '=', 'done'],
-            ['picking_id.picking_type_id.code', '=', 'outgoing'],
-            ['date', '>=', dateFrom],
-            ['date', '<=', dateTo],
+            ['order_id.state', 'in', ['sale', 'done']],
+            ['order_id.date_order', '>=', dateFrom],
+            ['order_id.date_order', '<=', dateTo],
             ['product_id', 'in', pids],
+            ...svcDom(widget),
         ],
         target: 'current',
     });
@@ -231,21 +235,23 @@ export function openDrillMosNoFc(widget) {
 }
 
 export function openDrillDemandDeliveredNoFc(widget) {
+    // Igual que openDrillDemandDelivered pero para los vendibles SIN forecast
+    // (mismo dominio que openDrillSoDemandNoFc): eje PEDIDO, no físico.
     const { dateFrom, dateTo } = periodDateRange(widget);
     const pids = forecastProductIds(widget);
     widget.action.doAction({
         type:      'ir.actions.act_window',
         name:      'Cumplimiento de demanda – productos sin forecast',
-        res_model: 'stock.move.line',
+        res_model: 'sale.order.line',
         view_mode: 'list',
         views:     [[false, 'list']],
         domain:    [
-            ['state', '=', 'done'],
-            ['picking_id.picking_type_id.code', '=', 'outgoing'],
-            ['date', '>=', dateFrom],
-            ['date', '<=', dateTo],
+            ['order_id.state', 'in', ['sale', 'done']],
+            ['order_id.date_order', '>=', dateFrom],
+            ['order_id.date_order', '<=', dateTo],
             ['product_id.sale_ok', '=', true],
             ['product_id', 'not in', pids],
+            ...svcDom(widget),
         ],
         target: 'current',
     });

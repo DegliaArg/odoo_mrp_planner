@@ -713,21 +713,30 @@ class MrpPlannerDashboardUnmet(models.TransientModel):
 
             rows.sort(key=lambda r: r['unmet_amount'], reverse=True)
 
-            # ── 4c. Fila residual "Sin pedido en el período / otros" ──────────
+            # ── 4c. Fila residual "Sin pedido en el período / ajustes" ────────
             # Solo en la vista por cliente SIN filtro de cliente. La vista por cliente
-            # atribuye a cada cliente SU físico real (info['partner']); el físico que
-            # salió a clientes sin pedido del producto en el período (OV borradas,
-            # facturación de grupo) + el físico sin commercial_partner_id (huérfano)
-            # queda sin cliente al cual sumarse. Sin esta fila, el total entregado por
-            # cliente sería MENOR que el total por producto (vista global) y rompería
-            # el tie-out con "Ventas por producto"/Forecast. Esta fila absorbe ese
-            # residual para que el total por cliente vuelva a cuadrar con el total por
-            # producto. No es un cliente afectado: pedido 0, pendiente 0, no cuenta en
-            # "afectados" (n_affected) ni modifica la demanda.
+            # atribuye a cada cliente SU físico real (info['partner']); el físico de
+            # clientes sin pedido del producto en el período (OV borradas, facturación
+            # de grupo) + el físico sin commercial_partner_id (huérfano) queda sin
+            # cliente-con-línea al cual sumarse. Esta fila absorbe ese residual para que
+            # el total entregado por cliente cuadre con el total por producto (vista
+            # global) y con "Ventas por producto"/Forecast.
+            #
+            # El residual puede ser de CUALQUIER signo:
+            #   • POSITIVO: físico (salidas) a clientes sin pedido → el total por
+            #     cliente sería MENOR que el del producto; la fila lo sube.
+            #   • NEGATIVO: NC netas (notas de crédito de reversión) cuyo
+            #     commercial_partner NO tiene pedido de ese producto en el período.
+            #     `_entregado_fisico_por_producto` resta esa NC del total info['qty'],
+            #     pero en la vista por cliente queda en una clave sin línea (denom 0) y
+            #     NO se descuenta del acumulado → el total por cliente sería MAYOR que
+            #     el del producto; la fila (negativa) lo baja.
+            # No es un cliente afectado: pedido 0, pendiente 0, no cuenta en "afectados"
+            # (n_affected) ni modifica la demanda.
             #
             # NO se agrega cuando hay filtro a un cliente puntual (cf_customer): ahí el
-            # total ES el físico de ese cliente y es correcto que sea menor al del
-            # producto. Tampoco toca la vista global (dimensión producto/familia).
+            # total ES el físico de ese cliente y es correcto que difiera del producto.
+            # Tampoco toca la vista global (dimensión producto/familia).
             if dimension == 'customer' and cf_customer is None:
                 # Total de la vista producto (= Ventas/Forecast) sobre el universo de
                 # demanda: Σ físico total de los productos con demanda en el período.
@@ -735,16 +744,16 @@ class MrpPlannerDashboardUnmet(models.TransientModel):
                                      for pid, _ot in ordered_total_by_prod.items() if _ot > 0)
                 # Residual contra el acumulador real: period_delivered (en la vista
                 # cliente, en este punto) es exactamente la suma del entregado de todas
-                # las filas de cliente, ya gateado al universo de demanda (Cambio 1).
-                # Usarlo —en vez de re-sumar phys_by_key_prod sobre un universo de pids
-                # distinto— garantiza _residual >= 0 y que el gran total cierre.
+                # las filas de cliente, ya gateado al universo de demanda. Su diferencia
+                # con el total por producto es el físico/NC de clientes sin línea.
                 _residual = _product_total - period_delivered
-                if _residual > 1e-6:
-                    # El KPI global de entregado/cumplimiento cierra con la vista producto.
+                if abs(_residual) > 1e-6:
+                    # El KPI global de entregado/cumplimiento cierra con la vista
+                    # producto (el residual puede bajar el total si es NC neta).
                     period_delivered += _residual
                     rows.append({
                         'key':             '__sin_pedido__',
-                        'name':            _('Sin pedido en el período / otros'),
+                        'name':            _('Sin pedido en el período / ajustes'),
                         'code':            '',
                         'category':        '',
                         'qty_ordered':     0.0,

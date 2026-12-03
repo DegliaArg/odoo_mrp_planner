@@ -504,7 +504,6 @@ class MrpPlannerDashboardUnmet(models.TransientModel):
                     'pending_age_oldest':   d['_age_oldest'],
                     'pending_age':          (round(d['_age_num'] / d['_age_den'], 1) if d['_age_den'] > 0 else None)
                                             if age_method == 'weighted' else d['_age_oldest'],
-                    'is_residual':     False,
                 })
 
             rows.sort(key=lambda r: r['unmet_amount'], reverse=True)

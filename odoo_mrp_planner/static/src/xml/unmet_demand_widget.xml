@@ -377,14 +377,13 @@
     <!-- Fila de detalle de la tabla (reutilizada en modo normal y agrupado).
          Requiere `row` y `columns` en el scope. -->
     <t t-name="odoo_mrp_planner.UnmetDemandDetailRow">
-        <tr t-att-style="(canExpand and !row.is_residual ? 'cursor:pointer;' : '') + (row.is_residual ? 'border-top:2px solid #dee2e6;' : '')"
-            t-att-class="(canExpand and state.expandedKey === row.key ? 'table-active ' : '') + (row.is_residual ? 'fst-italic text-muted' : '')"
-            t-att-title="row.is_residual ? 'Entregado de clientes sin pedido de ese producto en el período (OV borradas, facturación de grupo), físico sin cliente asignable (huérfano) y NC netas de clientes sin demanda. Puede ser negativo (ajustes por NC). Hace que el total entregado por cliente cuadre con el total por producto y con Ventas/Forecast.' : false"
+        <tr t-att-style="canExpand ? 'cursor:pointer;' : ''"
+            t-att-class="canExpand and state.expandedKey === row.key ? 'table-active ' : ''"
             t-on-click="() => this.toggleExpand(row)">
             <t t-foreach="columns" t-as="col" t-key="col.key">
                 <td t-att-class="col.align === 'end' ? 'text-end' : 'text-start'"
                     t-att-style="col.key === 'diagnosis' ? 'padding:3px 8px; white-space:normal; vertical-align:middle;' : 'padding:3px 8px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;'"
-                    t-att-title="row.is_residual ? false : cellTooltip(col, row)">
+                    t-att-title="cellTooltip(col, row)">
                     <t t-if="col.key === 'unmet_amount'">
                         <span class="fw-semibold text-danger" t-esc="cellText(row, col)"/>
                     </t>

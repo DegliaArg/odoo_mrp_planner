@@ -1310,11 +1310,14 @@ CONDICIONES:
 ---
 
 ### 4.11 Backlog pendiente (demanda insatisfecha)
-DESCRIPCION: De los pedidos confirmados del período, unidades pedidas aún sin entregar (backlog) y su valuación. Se agrega por cliente, producto o familia. El "entregado" sale del DESPACHO FÍSICO real a cliente del período (fuente única `_entregado_fisico_por_producto`, la misma del Panel de ventas y el gráfico de ventas por producto), NO del campo de la línea: así entran las salidas cuyo pedido fue borrado y el total coincide entre paneles. Como el físico no está atado a la línea, el despacho de cada producto se REPARTE entre sus líneas de pedido en proporción a lo pedido (ratio uniforme por producto: E_prod / Σpedido_prod).
+DESCRIPCION: De los pedidos confirmados del período, unidades pedidas aún sin entregar (backlog) y su valuación. Se agrega por cliente, producto o familia. El "entregado" sale del DESPACHO FÍSICO real a cliente del período (fuente única `_entregado_fisico_por_producto`, la misma del Panel de ventas y el gráfico de ventas por producto), NO del campo de la línea: así entran las salidas cuyo pedido fue borrado y el total coincide entre paneles. Esa fuente devuelve, además del total por producto, el DESGLOSE POR CLIENTE (`commercial_partner_id`, netado de NC y según base de salida). La atribución del entregado a cada celda depende del scope:
+- SIN scope de cliente (dimensión producto/familia, vista global): el entregado del producto es su físico TOTAL E_prod, repartido entre sus líneas en proporción a la demanda GLOBAL del producto (ratio uniforme E_prod / Σpedido_prod). Coincide con Forecast/Ventas.
+- CON scope de cliente (dimensión 'customer', o filtro cruzado por cliente): el entregado de cada (cliente, producto) es el físico REAL de ese cliente E_{cli,prod} (no un prorrateo de la cuota de demanda). Se mapea el `commercial_partner_id` del físico a la misma clave de cliente que la demanda (unificada por CUIT si `customer_unify_by_vat`) y se reparte entre las líneas de ESE cliente para el producto en proporción a lo pedido (ratio E_{cli,prod} / Σpedido_{cli,prod}). El total de la celda queda exacto (entero si el producto va en unidades), sin el decimal espurio del prorrateo entre clientes.
 VARIABLES:
 - q_ped_l = product_uom_qty de la línea l
-- E_prod = despacho físico real del producto en el período (por fecha de salida); Q_ped_prod = Σ pedido del producto en el período (demanda global, sin filtros cruzados)
-- q_ent_l = E_prod * q_ped_l / Q_ped_prod (despacho físico repartido a la línea)
+- Vista global: E = E_prod (físico total del producto); Q = Q_ped_prod (Σ pedido del producto, demanda global sin filtros cruzados)
+- Vista con cliente: E = E_{cli,prod} (físico real del cliente para el producto); Q = Σ pedido de ese cliente para el producto (líneas analizadas)
+- q_ent_l = E * q_ped_l / Q (físico del grupo repartido a la línea)
 - pend_l = pendiente de la línea l ; pu_l = precio unitario (PxQ o Real)
 FORMULA: pend_l = max(0, q_ped_l - q_ent_l) ; pend_total = Σ pend_l ; monto_pend = Σ(pend_l * pu_l)
 LABEL: Pendiente / Monto pendiente
@@ -1325,7 +1328,7 @@ CONDICIONES:
 - pct_cumpl = q_ent / q_ped * 100 (puede pasar de 100 % cuando el despacho supera lo pedido)
 - pct_insat = pend / q_ped * 100 (cuánto de lo pedido quedó sin entregar)
 - q_ped <= 0 -> pct indefinido (—)
-- Drill-down "Entregado/Cumplimiento": abre las líneas de pedido (detalle por OV); al ser una lista nativa muestra el qty_delivered de la línea, que puede quedar por debajo del total físico de la card por las salidas sin pedido vigente (huérfanas, sin línea que mostrar).
+- Drill-down "Entregado/Cumplimiento": abre las líneas de pedido (detalle por OV); al ser una lista nativa muestra el qty_delivered/qty_invoiced de la línea, que puede diferir del entregado de la card. La card mide el físico por `commercial_partner_id` (por fecha de salida/factura, incluye salidas sin OV viva), mientras el drill-down mide la salida de la propia línea (por fecha de pedido, atada a la OV viva). Son cercanos pero no idénticos: esa diferencia es esperada.
 
 ---
 

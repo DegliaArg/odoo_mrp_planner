@@ -276,6 +276,7 @@ Acceder desde **Ventas → Análisis demanda insatisfecha**. De los pedidos conf
 - **Filtros cruzados** (cliente / producto / familia) integrados en la barra de búsqueda única (sección "Cruzar con" con autocompletar): acotan cards + tabla por una entidad distinta a la dimensión que se está agrupando (ej. ver por **producto** acotado a un **cliente**). Aparecen como chips y se limpian con "Borrar todo".
 - **Toggle "Solo faltantes"** (activado por defecto): muestra solo las entidades con pendiente o todas (el pie de tabla cuadra con las cards).
 - **Unificación por casa matriz** en modo cliente (mismo criterio que el análisis de clientes: `customer_unify_by_vat`).
+- **Entregado por cliente/familia desde el físico real** (sin prorrateo): el entregado sale del despacho físico unificado (`_entregado_fisico_por_producto`), que además del total por producto trae el desglose por cliente (`commercial_partner_id`, netado de NC y según base de salida). Cuando la vista tiene **scope de cliente** (dimensión cliente, o filtro cruzado por cliente) el entregado de cada (cliente, producto) es el físico **real de ese cliente**, no un reparto de la cuota de demanda. En la **vista global** (dimensión producto/familia sin filtro de cliente) se usa el físico total del producto, que cuadra con Forecast/Ventas. El físico sin cliente asignable (facturas/remitos huérfanos sin `commercial_partner_id`) queda fuera de la vista por-cliente y solo cuenta en la global.
 
 **KPIs**: monto pendiente, pendiente (u.), % cumplimiento, pedido total, entregado total y # entidades afectadas.
 
@@ -284,7 +285,7 @@ Acceder desde **Ventas → Análisis demanda insatisfecha**. De los pedidos conf
 | Cliente / Producto / Familia | Entidad agregada según la dimensión activa (columna fija) |
 | Categoría | Categoría A–E del cliente, o de venta del producto (según dimensión) |
 | Pedido | Unidades pedidas en el período |
-| Entregado | Unidades entregadas a la fecha |
+| Entregado | Unidades salidas a la fecha (despacho físico real). Con scope de cliente = físico atribuido a ese cliente por `commercial_partner_id`; en vista global = físico total del producto |
 | Pendiente | Backlog: pedido − entregado (solo faltantes) |
 | Monto pendiente | Cantidad pendiente × precio unitario (PxQ/Real) |
 | % Cumplim. | Entregado ÷ pedido × 100 |

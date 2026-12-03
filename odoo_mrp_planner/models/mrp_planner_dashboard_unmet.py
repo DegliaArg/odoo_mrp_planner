@@ -520,9 +520,19 @@ class MrpPlannerDashboardUnmet(models.TransientModel):
                 # la demanda del grupo todas sus líneas quedan sobre-entregadas
                 # (pendiente 0, "topeado").
                 if customer_scoped:
-                    _ck    = cust_key_by_pid.get(partner[0], 'p%s' % partner[0])
-                    _pool  = phys_by_key_prod.get((_ck, pid), 0.0)
-                    _denom = ordered_total_by_keyprod.get((_ck, pid), 0.0)
+                    # Gate al universo de demanda: la vista producto solo entrega
+                    # físico de pids con ordered_total_by_prod[pid] > 0 (ahí tiene
+                    # denom; fuera de eso da 0). La vista cliente debe tratar esos
+                    # pids borde IGUAL (sin entregado), para que el gran total por
+                    # cliente cuadre con el de producto. Sin el gate, un pid con
+                    # línea pero fuera del read_group de demanda recibía físico solo
+                    # por cliente → residual negativo y total cliente por encima.
+                    if ordered_total_by_prod.get(pid, 0.0) <= 0:
+                        _pool = 0.0; _denom = 0.0
+                    else:
+                        _ck    = cust_key_by_pid.get(partner[0], 'p%s' % partner[0])
+                        _pool  = phys_by_key_prod.get((_ck, pid), 0.0)
+                        _denom = ordered_total_by_keyprod.get((_ck, pid), 0.0)
                 else:
                     _pool  = ent_by_prod.get(pid, 0.0)
                     _denom = ordered_total_by_prod.get(pid, 0.0)
@@ -645,10 +655,12 @@ class MrpPlannerDashboardUnmet(models.TransientModel):
                 # demanda: Σ físico total de los productos con demanda en el período.
                 _product_total = sum((ent_by_prod.get(pid, 0.0) or 0.0)
                                      for pid, _ot in ordered_total_by_prod.items() if _ot > 0)
-                # Físico ya atribuido a (cliente, producto) con línea (= vista cliente,
-                # == period_delivered antes de sumar el residual).
-                _attributed = sum(phys_by_key_prod.get(kk, 0.0) for kk in ordered_total_by_keyprod)
-                _residual = _product_total - _attributed
+                # Residual contra el acumulador real: period_delivered (en la vista
+                # cliente, en este punto) es exactamente la suma del entregado de todas
+                # las filas de cliente, ya gateado al universo de demanda (Cambio 1).
+                # Usarlo —en vez de re-sumar phys_by_key_prod sobre un universo de pids
+                # distinto— garantiza _residual >= 0 y que el gran total cierre.
+                _residual = _product_total - period_delivered
                 if _residual > 1e-6:
                     # El KPI global de entregado/cumplimiento cierra con la vista producto.
                     period_delivered += _residual

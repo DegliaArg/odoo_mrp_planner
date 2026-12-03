@@ -492,9 +492,13 @@ class UnmetDemandWidget extends Component {
             { labelFn: k => (k === "—" ? "Sin categoría" : k) });
     }
 
-    /** Filas filtradas y ordenadas (todas, sin paginar). */
+    /** Filas filtradas y ordenadas (todas, sin paginar). La fila residual
+     *  "Sin pedido en el período / otros" (is_residual, solo vista cliente) queda
+     *  SIEMPRE al final, sin importar el orden elegido: no es una entidad más. */
     get pagedRowsAll() {
-        const rows = [...this.filteredRows];
+        const all = this.filteredRows;
+        const residual = all.filter(r => r.is_residual);
+        const rows = all.filter(r => !r.is_residual);
         const col  = this.state.sortCol;
         const dir  = this.state.sortDir === "asc" ? 1 : -1;
         rows.sort((a, b) => {
@@ -507,7 +511,7 @@ class UnmetDemandWidget extends Component {
             va = va ?? -Infinity; vb = vb ?? -Infinity;
             return dir * (va - vb);
         });
-        return rows;
+        return residual.length ? [...rows, ...residual] : rows;
     }
     get pagedRows() {
         const start = (this.state.page - 1) * this.state.pageSize;

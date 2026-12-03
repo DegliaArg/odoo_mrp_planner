@@ -199,7 +199,7 @@ Tabla mensual que compara plan de ventas, producción programada, entregas reale
 |---|---|
 | Forecast | Cantidad planificada de ventas para el mes |
 | OFs planificadas | Producción programada en OFs confirmadas/en progreso |
-| Cumplim. | Entregado del período según la base de salida (= card "Cumplimiento de demanda"). La columna "Entregado" física queda oculta por defecto (se usa para la precisión) |
+| Cumplim. | Cumplimiento por eje PEDIDO: lo entregado de las líneas (según base de salida) de los pedidos del mes, atribuido al mes del pedido (= card "Cumplimiento de demanda", mismo criterio que el Análisis de clientes). La columna "Entregado" física (por fecha de salida) queda oculta por defecto (se usa para la precisión) |
 | Stock | Stock disponible al cierre del período |
 | Rotación | Stock promedio del período ÷ promedio mensual (en días o meses según config; método por unidades, COGS o ventas) |
 | Cobertura % | OFs planificadas ÷ Forecast (o demanda OV, configurable) × 100 |
@@ -276,8 +276,7 @@ Acceder desde **Ventas → Análisis demanda insatisfecha**. De los pedidos conf
 - **Filtros cruzados** (cliente / producto / familia) integrados en la barra de búsqueda única (sección "Cruzar con" con autocompletar): acotan cards + tabla por una entidad distinta a la dimensión que se está agrupando (ej. ver por **producto** acotado a un **cliente**). Aparecen como chips y se limpian con "Borrar todo".
 - **Toggle "Solo faltantes"** (activado por defecto): muestra solo las entidades con pendiente o todas (el pie de tabla cuadra con las cards).
 - **Unificación por casa matriz** en modo cliente (mismo criterio que el análisis de clientes: `customer_unify_by_vat`).
-- **Entregado por cliente/familia desde el físico real** (sin prorrateo): el entregado sale del despacho físico unificado (`_entregado_fisico_por_producto`), que además del total por producto trae el desglose por cliente (`commercial_partner_id`, netado de NC y según base de salida). Cuando la vista tiene **scope de cliente** (dimensión cliente, o filtro cruzado por cliente) el entregado de cada (cliente, producto) es el físico **real de ese cliente**, no un reparto de la cuota de demanda. En la **vista global** (dimensión producto/familia sin filtro de cliente) se usa el físico total del producto, que cuadra con Forecast/Ventas.
-- **Fila residual "Sin pedido en el período / ajustes"** (solo dimensión cliente sin filtro de cliente): como cada cliente muestra su físico real, el físico de clientes sin pedido del producto en el período (OV borradas, facturación de grupo), el físico sin cliente asignable (huérfano) y las NC netas de clientes sin demanda se juntan en esta fila. Así el total entregado por cliente vuelve a cuadrar con el total por producto y con Ventas/Forecast (el panel existe para reconciliar KPIs, no para introducir divergencias). Puede ser positiva (salidas) o negativa (ajustes por notas de crédito). No es un cliente afectado: no suma al pedido ni a los afectados, y queda fijada al final de la tabla. La vista por cliente solo atribuye físico a productos con demanda en el período (mismo universo que la vista por producto), para que el gran total del catálogo completo cierre siempre.
+- **Cumplimiento por eje PEDIDO** (ticket 1895): el entregado es lo salido de la **propia línea** del pedido según la base de salida (lo facturado con base factura, lo entregado físico con base embalaje), **sin importar la fecha de factura/entrega** — el mismo criterio que el **Análisis de clientes**. Al ser un valor fijo por línea (no un prorrateo del físico), **Demanda, Cumplimiento y Pendiente son idénticos** agrupando por cliente, producto o familia, y **Cumplimiento + Pendiente = Demanda**. Esto revierte, solo en esta card y en la card "Cumplimiento de demanda" del Forecast, el enfoque de despacho físico por fecha de salida: el gráfico "Ventas por producto", la precisión del Forecast y la Tasa de servicio de Gerencia siguen midiendo el físico (otra cosa, a propósito).
 
 **KPIs**: monto pendiente, pendiente (u.), % cumplimiento, pedido total, entregado total y # entidades afectadas.
 
@@ -286,7 +285,7 @@ Acceder desde **Ventas → Análisis demanda insatisfecha**. De los pedidos conf
 | Cliente / Producto / Familia | Entidad agregada según la dimensión activa (columna fija) |
 | Categoría | Categoría A–E del cliente, o de venta del producto (según dimensión) |
 | Pedido | Unidades pedidas en el período |
-| Entregado | Unidades salidas a la fecha (despacho físico real). Con scope de cliente = físico atribuido a ese cliente por `commercial_partner_id`; en vista global = físico total del producto |
+| Entregado | Unidades entregadas de la propia línea del pedido según base de salida (facturado/físico), eje PEDIDO = Análisis de clientes. Idéntico para cualquier dimensión |
 | Pendiente | Backlog: pedido − entregado (solo faltantes) |
 | Monto pendiente | Cantidad pendiente × precio unitario (PxQ/Real) |
 | % Cumplim. | Entregado ÷ pedido × 100 |

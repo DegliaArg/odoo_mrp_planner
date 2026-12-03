@@ -249,10 +249,12 @@ class MrpPlannerDashboardForecast(models.TransientModel):
         - Demanda real: unidades pedidas en órdenes de venta confirmadas cuyo
           `date_order` cae en el período (producto vendible, exclusión de
           servicios según config), a nivel compañía.
-        - Cumplimiento: despacho físico real a cliente del período, por mes de
-          SALIDA, tomado de la fuente única ``_entregado_fisico_por_producto`` (no
-          se ata al pedido: incluye salidas de OV borradas, puede superar la
-          demanda; respeta la base de salida embalaje/factura).
+        - Cumplimiento: de esas MISMAS líneas, lo entregado según base de salida
+          (``qty_invoiced`` base factura / ``qty_delivered`` base embalaje),
+          atribuido al mes del PEDIDO (no al de salida), topeado en 0. Es el eje
+          PEDIDO (= Análisis de clientes y Demanda insatisfecha): nunca supera la
+          demanda. NO el despacho físico por fecha de salida (gráfico "Ventas por
+          producto"), que mide la facturación del mes y sí puede superarla.
 
         :param period_from: str 'YYYY-MM' o 'YYYY-MM-DD'.
         :param period_to:   str 'YYYY-MM' o 'YYYY-MM-DD'.
@@ -302,8 +304,21 @@ class MrpPlannerDashboardForecast(models.TransientModel):
         _exclude_services = bool(cfg and cfg.customer_analysis_exclude_services)
         _svc_dom = [('product_id.type', '!=', 'service')] if _exclude_services else []
         company_id = self.env.company.id
+        # Base de salida (Ajustes): 'invoice' mide "entregado/cumplido" por lo
+        # facturado de la línea; 'packing' por lo entregado físico de la línea.
+        _bqf = 'qty_invoiced' if (cfg and cfg.customer_exit_basis) == 'invoice' else 'qty_delivered'
 
-        # ── Demanda real: pedidos de venta confirmados ─────────────────────────
+        # ── Demanda real y Cumplimiento: pedidos de venta confirmados ──────────
+        # Ambas medidas se arman por MES DEL PEDIDO (``date_order``) sobre las
+        # mismas líneas del período:
+        #   • Demanda real  = Σ ``product_uom_qty`` de la línea.
+        #   • Cumplimiento  = Σ entregado de la línea según base de salida
+        #     (``qty_invoiced`` base factura / ``qty_delivered`` base embalaje),
+        #     SIN importar la fecha de factura/entrega. Es el mismo criterio que el
+        #     Análisis de clientes y la Demanda insatisfecha (eje PEDIDO): nunca
+        #     supera la demanda del producto/mes, cierra Cumplimiento + Pendiente =
+        #     Demanda. NO es el despacho físico por fecha de salida (eje FECHA DE
+        #     FACTURA, gráfico "Ventas por producto"), que mide otra cosa a propósito.
         try:
             so_domain = [
                 ('order_id.state', 'in', ('sale', 'done')),
@@ -313,7 +328,7 @@ class MrpPlannerDashboardForecast(models.TransientModel):
                 ('company_id', '=', company_id),
             ] + _svc_dom
             sol_rows = self.env['sale.order.line'].search(so_domain).read(
-                ['product_id', 'product_uom_qty', 'order_id']
+                ['product_id', 'product_uom_qty', _bqf, 'order_id']
             )
             _order_ids  = list({r['order_id'][0] for r in sol_rows if r['order_id']})
             _order_dates = {o['id']: o['date_order'] for o in
@@ -330,27 +345,13 @@ class MrpPlannerDashboardForecast(models.TransientModel):
                     continue
                 so_data.setdefault(pid, {})
                 so_data[pid][ym] = so_data[pid].get(ym, 0.0) + _sl['product_uom_qty']
+                # Cumplimiento por línea topeado en 0 (devoluciones/NC no restan
+                # cumplimiento del mes), atribuido al mes del pedido.
+                demand_del_data.setdefault(pid, {})
+                demand_del_data[pid][ym] = (demand_del_data[pid].get(ym, 0.0)
+                                            + max(0.0, _sl.get(_bqf) or 0.0))
         except Exception:
             pass    # módulo sale no disponible
-
-        # ── Cumplimiento de demanda: despacho físico de la ventana ─────────────
-        # Despacho real a cliente en el período, por producto y mes de SALIDA,
-        # tomado de la fuente única ``_entregado_fisico_por_producto``. NO se ata al
-        # pedido (sale_id): cuenta la salida aunque la OV haya sido borrada
-        # (remitos/facturas huérfanos), así reconcilia con el gráfico "ventas por
-        # producto". Respeta la base de salida (embalaje/factura). Puede superar la
-        # demanda. El "entregado por mes de ENTREGA" (del_data) es otra cosa:
-        # precisión de forecast, siempre sobre la entrega física.
-        try:
-            _exit_basis = (cfg and cfg.customer_exit_basis) or 'packing'
-            _ent = self._entregado_fisico_por_producto(
-                dt_from, dt_to, warehouse_ids=None, exit_basis=_exit_basis)
-            for _pid, _info in _ent.items():
-                # Solo meses del rango (el helper ya acota a la ventana).
-                demand_del_data[_pid] = {ym: q for ym, q in _info['month'].items()
-                                         if ym in months}
-        except Exception:
-            _logger.exception('[Forecast] entregado físico (cumplimiento)')
 
         return so_data, demand_del_data
 

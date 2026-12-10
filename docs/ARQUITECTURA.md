@@ -174,6 +174,7 @@ wh.allowed_ids  # list[int] | None — para filtros que usan IDs directamente
 | Archivo | Qué provee |
 |---------|-----------|
 | `models/mrp_schedule_mixin.py` | `MrpScheduleMixin` (AbstractModel): `_schedule_duration`, `INDENT_MAP` — compartido por wizards y planes |
+| `models/mrp_planner_helpers.py` | `no_subcontract_domain` (excluye OFs de subcontratación), `active_production_domain` (excluye OFs archivadas al llegar a la OF por relación —workorder/alerta/move—, donde el `active_test` de Odoo no aplica; `[]` si el campo `active` no existe), `INDENT_MAP` |
 | `models/mrp_abc_helpers.py` | Funciones ABC/Pareto reutilizadas por categorías de proveedor, cliente y venta |
 | `models/const.py` | Constantes del módulo: `SALE_CAT_SELECTION`, `DEFAULT_PO_CRITICAL_DAYS`, umbrales de semáforo (`DEFAULT_ON_TIME_*`, `DEFAULT_RISK_DAYS`, `FORECAST_*`, `RFM_*`) |
 | `models/mrp_product_type.py` | Catálogo de tipos de OF |

@@ -75,6 +75,7 @@ Umbrales de alertas de OFs (días críticos, días por vencer, tolerancia de can
 - **Quiebres de stock**: ubicación desde la que se mide el stock y columna de rotación opcional (método, meses de historial y alertas por color).
 - **Estados de OF incluidos** como "Programado" en la comparativa, el forecast y el Resumen de Gerencia (borrador / confirmada / en progreso / por cerrar / terminada / cancelada). Las canceladas están apagadas por defecto: al activarlas suman a Programado con producido 0, bajando el cumplimiento (muestran cuánto del plan se canceló) y aparece una tarjeta "OFs canceladas" en el comparativo.
 - **Criterio de fechas de la comparativa** Producido vs. Programado: por fecha de cierre, por fecha de inicio, por solapamiento o proporcional por duración.
+- **OFs archivadas**: si está instalado `odoo_mrp_cancel_cascade` (agrega el campo *Activo* a las órdenes de fabricación), las OFs archivadas quedan fuera de **todos** los KPIs —producción, capacidad de centros de trabajo, alertas y forecast—, como si no existieran. El módulo funciona igual sin esa dependencia.
 
 ### Pestaña Programación *(visible solo con programación activa)*
 

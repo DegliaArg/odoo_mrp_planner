@@ -267,7 +267,7 @@ Mismas tres fórmulas que en Quiebres de stock; el período es el rango del fore
 
 #### Tarjetas KPI de alertas de producción
 
-Cada tarjeta cuenta alertas no resueltas (`resolved = False`), excluyendo las de OFs con LdM de subcontratación.
+Cada tarjeta cuenta alertas no resueltas (`resolved = False`), excluyendo las de OFs con LdM de subcontratación y las de OFs archivadas (`active = False`, vía `odoo_mrp_cancel_cascade`; se conservan las alertas sin OF: recepciones y OCs).
 
 | Tarjeta          | Qué cuenta                                                         | Campo tipo alerta             |
 | ---------------- | ------------------------------------------------------------------ | ----------------------------- |

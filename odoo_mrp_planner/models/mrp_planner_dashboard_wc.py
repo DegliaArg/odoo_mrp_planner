@@ -25,6 +25,7 @@ from collections import defaultdict
 from dateutil.relativedelta import relativedelta
 
 from odoo import models, fields, api, _
+from odoo.addons.odoo_mrp_planner.models.mrp_planner_helpers import active_production_domain
 
 _logger = logging.getLogger(__name__)
 
@@ -101,7 +102,7 @@ class MrpPlannerDashboardWc(models.TransientModel):
                 self.env['mrp.workorder'].search([
                     ('workcenter_id', 'in', active_wcs.ids),
                     ('production_id.picking_type_id.warehouse_id', 'in', allowed_ids),
-                ]).mapped('workcenter_id').ids
+                ] + active_production_domain(self.env)).mapped('workcenter_id').ids
             )
 
         active_tag_ids = set(
@@ -164,7 +165,7 @@ class MrpPlannerDashboardWc(models.TransientModel):
             ('date_finished', '=', False),
             ('production_id.location_src_id.is_subcontracting_location', '!=', True),
             ('company_id', '=', self.env.company.id),
-        ]
+        ] + active_production_domain(self.env)
         if product_type_ids:
             wos_domain.append(('production_id.product_id.product_tmpl_id.x_product_type_ids', 'in', list(product_type_ids)))
         if allowed_ids is not None:

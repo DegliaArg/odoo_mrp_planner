@@ -33,7 +33,8 @@ from collections import defaultdict
 from dateutil.relativedelta import relativedelta
 
 from odoo import models, api, fields, _
-from odoo.addons.odoo_mrp_planner.models.mrp_planner_helpers import no_subcontract_domain
+from odoo.addons.odoo_mrp_planner.models.mrp_planner_helpers import (
+    no_subcontract_domain, active_production_domain)
 
 _logger = logging.getLogger(__name__)
 
@@ -386,7 +387,7 @@ class MrpPlannerDashboardProdAnalysis(models.TransientModel):
             ('date_finished', '=', False),
             ('production_id.location_src_id.is_subcontracting_location', '!=', True),
             ('company_id', '=', self.env.company.id),
-        ]
+        ] + active_production_domain(self.env)
         if tag_ids:
             wos_domain.append(('workcenter_id.tag_ids', 'in', list(tag_ids)))
         if product_type_ids:
@@ -565,7 +566,7 @@ class MrpPlannerDashboardProdAnalysis(models.TransientModel):
         rel = self.env['mrp.workorder'].search([
             ('workcenter_id', 'in', active.ids),
             ('production_id.picking_type_id.warehouse_id', 'in', allowed_ids),
-        ]).mapped('workcenter_id')
+        ] + active_production_domain(self.env)).mapped('workcenter_id')
         return rel
 
     def _oee_calendar_hours(self, wc, first_day, last_day, cal_cache=None):

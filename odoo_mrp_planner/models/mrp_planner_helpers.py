@@ -71,6 +71,32 @@ def no_subcontract_domain(env):
     return result
 
 
+def active_production_domain(env, prefix='production_id'):
+    """
+    Excluye OFs archivadas (active=False) al llegar a la OF por RELACIÓN.
+
+    El mecanismo active_test de Odoo filtra automáticamente active=False solo en
+    el modelo que se busca directamente. Los saltos relacionales (p.ej.
+    mrp.workorder → production_id, o stock.move → raw_material_production_id) NO
+    lo aplican, por lo que las búsquedas sobre esos modelos deben excluir las OFs
+    archivadas explícitamente para que no sumen a ningún KPI.
+
+    El campo active no es nativo de mrp.production: lo agrega el módulo
+    odoo_mrp_cancel_cascade. Si ese módulo no está instalado, el campo no existe
+    y se devuelve [] para no romper el search con un campo inexistente.
+
+    :param env: entorno de Odoo (odoo.api.Environment).
+    :param prefix: nombre del campo Many2one hacia la OF en el modelo buscado
+                   ('production_id' por defecto; 'raw_material_production_id'
+                   para los movimientos de consumo de insumos).
+    :returns: list — dominio ORM: [] o [(f'{prefix}.active', '=', True)].
+    """
+    if 'active' not in env['mrp.production']._fields:
+        return []
+    field = f'{prefix}.active' if prefix else 'active'
+    return [(field, '=', True)]
+
+
 # Prefijos de sangría visual para jerarquías de BoM en vistas HTML.
 # Se usa _N (espacio no separable) porque los espacios normales colapsan en HTML.
 # Cada nivel agrega 3 caracteres _N antes del conector de árbol '└─ '.

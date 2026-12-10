@@ -21,6 +21,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 
 from odoo import models, api, fields, _
+from odoo.addons.odoo_mrp_planner.models.mrp_planner_helpers import active_production_domain
 
 _logger = logging.getLogger(__name__)
 
@@ -114,7 +115,7 @@ class MrpPlannerDashboardPurchaseAnalysis(models.TransientModel):
             ('date_start', '<=', fields.Datetime.to_string(date_to_dt)),
             ('state', 'not in', ['cancel']),
             ('production_id.state', 'not in', ['cancel', 'draft']),
-        ]
+        ] + active_production_domain(self.env)
         workorders = self.env['mrp.workorder'].search(wo_domain, order='date_start asc')
 
         if not workorders:

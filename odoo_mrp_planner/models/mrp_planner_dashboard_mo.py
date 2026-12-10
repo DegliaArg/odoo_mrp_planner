@@ -30,7 +30,8 @@ from pytz import timezone as _tz, utc as _pytz_utc
 from odoo import models, fields, api, _
 from odoo.exceptions import AccessError
 from odoo.tools import float_round
-from odoo.addons.odoo_mrp_planner.models.mrp_planner_helpers import no_subcontract_domain
+from odoo.addons.odoo_mrp_planner.models.mrp_planner_helpers import (
+    no_subcontract_domain, active_production_domain)
 
 
 def _local_to_utc(env, datestr, end_of_day=False):
@@ -126,6 +127,13 @@ class MrpPlannerDashboardMo(models.TransientModel):
         # registro scopea a las empresas activas del selector, pero los KPIs deben reflejar
         # solo la empresa activa como los demás widgets.
         base  = [('resolved', '=', False), ('company_id', '=', self.env.company.id)]
+        # OFs archivadas (active=False, via odoo_mrp_cancel_cascade): sus alertas
+        # vivas no deben sumar a ninguna card. Se excluyen las alertas cuya OF
+        # está archivada, pero se conservan las alertas sin OF (recepciones, OCs).
+        # El active_test no aplica al saltar production_id, de ahí el filtro explícito.
+        _arch = active_production_domain(self.env)
+        if _arch:
+            base = ['|', ('production_id', '=', False)] + _arch + base
         sc_loc_ids = self.env['stock.location'].search(
             [('is_subcontracting_location', '=', True)]
         ).ids

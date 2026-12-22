@@ -1,6 +1,6 @@
 {
     'name': 'KPIs',
-    'version': '18.0.13.26.1',
+    'version': '18.0.13.27.0',
     'summary': 'Planificación, control y alertas de producción en tiempo real',
     'description': """
 Panel de control centralizado para la gestión operativa de producción en Odoo 18.

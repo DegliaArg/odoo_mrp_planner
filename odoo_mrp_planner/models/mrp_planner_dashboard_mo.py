@@ -489,6 +489,22 @@ class MrpPlannerDashboardMo(models.TransientModel):
 
         product_data = {}
 
+        # Fecha "representativa" de cada OF según el modo activo, para mostrar en
+        # la tabla de detalle la ÚLTIMA fecha del producto (máximo entre sus OFs).
+        # Coincide con el criterio que decide en qué período cae la OF.
+        def _mo_rel_dt(mo):
+            if mode == 'start_date':
+                return mo.date_start
+            if mode == 'finish_date':
+                return mo.date_finished
+            return mo.date_finished or mo.date_start
+
+        def _track_last_dt(pid, mo):
+            rel_dt = _mo_rel_dt(mo)
+            cur = product_data[pid].get('last_dt')
+            if rel_dt and (cur is None or rel_dt > cur):
+                product_data[pid]['last_dt'] = rel_dt
+
         if mode == 'proportional':
             all_mos.mapped('move_finished_ids')  # prefetch en un batch
             for mo in all_mos:
@@ -530,9 +546,11 @@ class MrpPlannerDashboardMo(models.TransientModel):
                         'uom_rounding': mo.product_uom_id.rounding or 0.01,
                         'planned_qty':  0.0,
                         'produced_qty': 0.0,
+                        'last_dt':      None,
                     }
                 product_data[pid]['planned_qty']  += planned_qty
                 product_data[pid]['produced_qty'] += produced_qty
+                _track_last_dt(pid, mo)
         else:
             for mo in all_mos:
                 pid = mo.product_id.id
@@ -546,9 +564,11 @@ class MrpPlannerDashboardMo(models.TransientModel):
                         'uom_rounding': mo.product_uom_id.rounding or 0.01,
                         'planned_qty':  0.0,
                         'produced_qty': 0.0,
+                        'last_dt':      None,
                     }
                 product_data[pid]['planned_qty']  += mo.product_qty
                 product_data[pid]['produced_qty'] += mo.qty_produced
+                _track_last_dt(pid, mo)
 
         items = sorted(product_data.values(), key=lambda x: x['planned_qty'], reverse=True)
         force_integer = bool(cfg and cfg.comparison_force_integer and mode == 'proportional')
@@ -566,6 +586,13 @@ class MrpPlannerDashboardMo(models.TransientModel):
             # proporcional, donde el prorrateo por duración genera fracciones.
             # Con comparison_force_integer activo (solo modo proporcional) se fuerza
             # entero sin importar la UdM — presentación del tablero, no toca las OFs.
+            # Última fecha del producto (máximo entre sus OFs) en fecha local,
+            # ISO 'YYYY-MM-DD' para ordenar cronológicamente en el cliente.
+            last_dt = item.pop('last_dt', None)
+            item['last_date'] = (
+                fields.Datetime.context_timestamp(self, last_dt).strftime('%Y-%m-%d')
+                if last_dt else None
+            )
             if force_integer:
                 rounding = 1.0
                 item.pop('uom_rounding', None)

@@ -334,6 +334,7 @@ class MrpPlannerDashboardProdAnalysis(models.TransientModel):
                 'product_id': it['product_id'],
                 'name':       it['product'],
                 'uom':        it.get('uom', ''),
+                'fecha':      it.get('last_date'),
                 'sectors':    sectors_map.get(it['product_id'], []),
                 'programado': it['planned_qty'],
                 'producido':  it['produced_qty'],

@@ -135,6 +135,7 @@ Widget con tres pestañas:
 
 **Comparativo**
 - Producción planificada vs. real por producto en el período seleccionado
+- Columna **Fecha**: última fecha del producto entre sus OFs del período (según el criterio de fechas activo); se exporta junto con la tabla
 - Un badge indica el criterio de fechas activo (fecha de cierre, fecha de inicio, solapamiento o proporcional; configurable en Ajustes → Producción)
 - Porcentaje de cumplimiento con semáforo visual; cuando hubo producción sin nada programado se muestra el estado **"s/plan"** (producido sin plan) en lugar de 0%
 

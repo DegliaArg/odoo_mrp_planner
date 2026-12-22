@@ -58,87 +58,28 @@ class MrpPlannerDashboardUnmet(models.TransientModel):
         return dt_from, dt_to
 
     @api.model
-    def _unmet_worked_so_ids(self, orders):
-        """IDs de los pedidos de ``orders`` TRABAJADOS: los que ya tienen algo
-        salido (entregado/facturado > 0) en CUALQUIER fecha. Es el modo "solo
-        pedidos trabajados" del panel.
-
-        Se define sobre la MISMA medida que la card "Cumplimiento" del panel
-        (``qty_delivered`` con base embalaje, ``qty_invoiced`` con base factura) y
-        con el mismo filtro de líneas (vendible + exclusión de servicios según
-        config). Así la propiedad clave se cumple por construcción: un pedido NO
-        trabajado aporta 0 al cumplimiento, de modo que prender el toggle **nunca
-        mueve el total entregado** — solo recorta la demanda y el pendiente de los
-        pedidos que todavía no se empezaron a despachar.
-
-        Ojo: a diferencia de la Tasa de servicio del Resumen de Gerencia
-        (``_worked_so_ids``, que solo cuenta entregas DENTRO del período porque es
-        un indicador mensual de servicio), acá "trabajado" es SIN ventana de
-        fecha: el foco es el backlog de los pedidos ya empezados, no el servicio
-        del mes. Por eso los criterios divergen a propósito.
-
-        Lee ``sale.order.line`` SIN sudo (mismo acceso que el resto del panel): las
-        líneas de ``orders`` ya son visibles para el usuario.
-
-        :param orders: recordset de ``sale.order`` del universo del panel.
-        :returns: list[int] de ids de ``sale.order`` con algo entregado/facturado.
-        """
-        if not orders:
-            return []
-        try:
-            cfg = self._ca_config()
-        except Exception:
-            cfg = {}
-        qf = 'qty_invoiced' if cfg.get('exit_basis', 'packing') == 'invoice' else 'qty_delivered'
-        svc_dom = [('product_id.type', '!=', 'service')] if bool(cfg.get('exclude_services')) else []
-        # Pedidos con ≥1 línea elegible y algo salido (cualquier fecha). Mismo
-        # dominio de elegibilidad que las líneas de las que sale el cumplimiento.
-        lines = self.env['sale.order.line'].search_read(
-            [('order_id', 'in', orders.ids),
-             ('product_id.sale_ok', '=', True),
-             (qf, '>', 0.0)] + svc_dom,
-            ['order_id'])
-        return list({l['order_id'][0] for l in lines if l['order_id']})
-
-    @api.model
-    def _unmet_line_domain(self, period_from, period_to, worked_only=False):
-        """Dominio de sale.order.line del período, IDÉNTICO a la 'Demanda' del
+    def _unmet_line_domain(self, period_from, period_to):
+        """Dominio de sale.order.line del período, IDÉNTICO a la 'Demanda real' del
         panel de Forecast: pedidos confirmados (sale/done), producto vendible
         (sale_ok), exclusión de servicios según config, a nivel compañía. Así la
-        demanda/entregado/pendiente de este panel coinciden con el Forecast.
-
-        Con ``worked_only=True`` acota además a los pedidos TRABAJADOS (los que ya
-        tienen algo entregado/facturado, cualquier fecha; ver
-        ``_unmet_worked_so_ids``), para que los drill-downs cuadren con las cards
-        cuando el panel está en ese modo."""
+        demanda/entregado/pendiente de este panel coinciden con el Forecast."""
         dt_from, dt_to = self._unmet_period_bounds(period_from, period_to)
         try:
             cfg = self._ca_config()
         except Exception:
             cfg = {}
         svc_dom = [('product_id.type', '!=', 'service')] if bool(cfg.get('exclude_services')) else []
-        dom = [
+        return [
             ('order_id.state', 'in', ('sale', 'done')),
             ('order_id.date_order', '>=', fields.Datetime.to_string(dt_from)),
             ('order_id.date_order', '<=', fields.Datetime.to_string(dt_to)),
             ('product_id.sale_ok', '=', True),
             ('company_id', '=', self.env.company.id),
         ] + svc_dom
-        if worked_only:
-            # Mismo universo de pedidos que las cards, acotado a los trabajados.
-            orders = self.env['sale.order'].search([
-                ('state', 'in', ('sale', 'done')),
-                ('date_order', '>=', fields.Datetime.to_string(dt_from)),
-                ('date_order', '<=', fields.Datetime.to_string(dt_to)),
-                ('company_id', '=', self.env.company.id),
-            ])
-            dom.append(('order_id', 'in', self._unmet_worked_so_ids(orders)))
-        return dom
 
     @api.model
     def action_open_unmet_lines(self, period_from, period_to, warehouse_ids=None,
-                                focus='pending', group_dimension=None,
-                                worked_only=False):
+                                focus='pending', group_dimension=None):
         """Drill-down de las cards: abre la lista de líneas de pedido del período,
         enfocada según la card desde la que se abre.
 
@@ -150,9 +91,6 @@ class MrpPlannerDashboardUnmet(models.TransientModel):
             - 'fulfillment' → todas las líneas, columnas Pedido y Entregado.
         :param group_dimension: si se pasa ('customer' | 'product' | 'family'),
             la lista se abre agrupada por esa dimensión (para la card de afectados).
-        :param worked_only: si True, limita a los pedidos trabajados (los que ya
-            tienen algo entregado/facturado, cualquier fecha), igual que las cards
-            en ese modo.
         """
         self._ensure_planner_group('odoo_mrp_planner.group_sales_read',
                                    'odoo_mrp_planner.group_sales')
@@ -176,7 +114,7 @@ class MrpPlannerDashboardUnmet(models.TransientModel):
         if group_field:
             read_fields.append(group_field)
         lines = self.env['sale.order.line'].search_read(
-            self._unmet_line_domain(period_from, period_to, worked_only=worked_only), read_fields)
+            self._unmet_line_domain(period_from, period_to), read_fields)
         if _bqf != 'qty_delivered':
             for l in lines:
                 l['qty_delivered'] = l.get(_bqf) or 0.0
@@ -236,20 +174,18 @@ class MrpPlannerDashboardUnmet(models.TransientModel):
         }
 
     @api.model
-    def get_unmet_family_universe(self, period_from, period_to, worked_only=False):
+    def get_unmet_family_universe(self, period_from, period_to):
         """IDs de familias (product.category hoja) presentes en el universo de
         análisis del período — las categorías de los productos de las líneas
         confirmadas (mismo dominio que las cards). Sirve para acotar el
         autocompletado del filtro cruzado por familia a lo que realmente existe,
         en vez de todo el maestro de categorías. Independiente de la dimensión y
-        de los demás filtros cruzados. Respeta el modo "solo pedidos trabajados"
-        (``worked_only``) vía el dominio compartido, para no ofrecer familias de
-        pedidos que el panel ya excluyó."""
+        de los demás filtros cruzados."""
         self._ensure_planner_group('odoo_mrp_planner.group_sales_read',
                                    'odoo_mrp_planner.group_sales')
         try:
             lines = self.env['sale.order.line'].search_read(
-                self._unmet_line_domain(period_from, period_to, worked_only=worked_only), ['product_id'])
+                self._unmet_line_domain(period_from, period_to), ['product_id'])
             prod_ids = list({l['product_id'][0] for l in lines if l['product_id']})
             if not prod_ids:
                 return []
@@ -262,8 +198,7 @@ class MrpPlannerDashboardUnmet(models.TransientModel):
     @api.model
     def get_unmet_demand_data(self, period_from, period_to, dimension='customer',
                               warehouse_ids=None, amount_method_override=None,
-                              include_all=False, cross_filters=None,
-                              worked_only=False):
+                              include_all=False, cross_filters=None):
         """
         Devuelve las filas de demanda insatisfecha del período, agregadas por la
         dimensión pedida, más los KPIs globales.
@@ -281,13 +216,6 @@ class MrpPlannerDashboardUnmet(models.TransientModel):
             con filtros CRUZADOS independientes de la dimensión de agregación
             (p. ej. ver por producto pero acotado a un cliente). Cada uno recorta
             las líneas analizadas → cards, tabla y KPIs reflejan el subconjunto.
-        :param worked_only: si True, considera SOLO los pedidos trabajados: los que
-            ya tienen algo entregado/facturado (en cualquier fecha). Los pedidos sin
-            ninguna salida quedan fuera de cards, KPIs, tabla y drill-downs. Como un
-            pedido no trabajado aporta 0 al cumplimiento, prender el toggle NO mueve
-            el total entregado: solo recorta la demanda y el pendiente de los pedidos
-            no empezados. Defecto False (comportamiento histórico: toda la demanda
-            confirmada del período). Ver ``_unmet_worked_so_ids``.
         :returns: dict con 'rows', 'kpis', 'config', 'dimension'.
         """
         self._ensure_planner_group('odoo_mrp_planner.group_sales_read',
@@ -346,12 +274,6 @@ class MrpPlannerDashboardUnmet(models.TransientModel):
                 ('date_order', '<=', fields.Datetime.to_string(dt_to)),
                 ('company_id', '=', company_id),
             ])
-            # Modo "solo pedidos trabajados": descarta los pedidos sin ninguna
-            # salida (entregado/facturado 0). Al aportar 0 al cumplimiento, el
-            # total entregado no se mueve; solo baja la demanda y el pendiente.
-            if worked_only and orders:
-                worked_ids = set(self._unmet_worked_so_ids(orders))
-                orders = orders.filtered(lambda o: o.id in worked_ids)
             if not orders:
                 return _empty()
             order_rows    = orders.read(['partner_id', 'date_order'])
@@ -756,8 +678,7 @@ class MrpPlannerDashboardUnmet(models.TransientModel):
 
     # ── Análisis de entregabilidad (on-demand, al expandir un producto) ──────────
     @api.model
-    def get_unmet_delivery_analysis(self, product_id, period_from, period_to,
-                                    worked_only=False):
+    def get_unmet_delivery_analysis(self, product_id, period_from, period_to):
         """Análisis de entregabilidad de un producto (on-demand al expandir su fila).
 
         Por cada pedido pendiente cuenta los días de su ventana en que el stock
@@ -777,7 +698,7 @@ class MrpPlannerDashboardUnmet(models.TransientModel):
         except (TypeError, ValueError):
             return empty
         try:
-            dom = self._unmet_line_domain(period_from, period_to, worked_only=worked_only) + [('product_id', '=', product_id)]
+            dom = self._unmet_line_domain(period_from, period_to) + [('product_id', '=', product_id)]
             _bqf = 'qty_invoiced' if self._ca_config().get('exit_basis', 'packing') == 'invoice' else 'qty_delivered'
             sol = self.env['sale.order.line'].search_read(
                 dom, ['product_uom_qty', _bqf, 'order_id'])

@@ -694,6 +694,7 @@
                                                            t-on-click.prevent.stop="() => this.openCmpProduct(item)"
                                                            t-esc="item.product"/>
                                                     </t>
+                                                    <t t-elif="col.key === 'last_date'"><t t-esc="fmtDate(item.last_date)"/></t>
                                                     <t t-elif="col.key === 'planned_qty'"><t t-esc="fmt(item.planned_qty)"/></t>
                                                     <t t-elif="col.key === 'produced_qty'"><t t-esc="fmt(item.produced_qty)"/></t>
                                                     <t t-elif="col.key === 'pct'">

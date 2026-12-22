@@ -46,6 +46,7 @@ const MO_SCHED_COLS = [
 
 const MO_COMP_COLS = [
     { key: 'product',      label: 'Producto',   width: 250, sortKey: 'product',      title: 'Nombre del producto fabricado.' },
+    { key: 'last_date',    label: 'Fecha',      width: 110, sortKey: 'last_date',    align: 'center', title: 'Última fecha entre las OFs del producto en el período (una fila agrupa varias OFs). Sigue el criterio de fechas configurado (fin / inicio).' },
     { key: 'planned_qty',  label: 'Programado', width: 100, sortKey: 'planned_qty',  align: 'end', title: 'Total de unidades planificadas en OFs del período.' },
     { key: 'produced_qty', label: 'Producido',  width: 100, sortKey: 'produced_qty', align: 'end', title: 'Total de unidades producidas y registradas.' },
     { key: 'pct',          label: '%',          width: 80,  sortKey: 'pct',          align: 'end', title: 'Cumplimiento = Producido ÷ Programado × 100.' },
@@ -740,6 +741,11 @@ class MoDashboardWidget extends Component {
      * @returns {string} Número formateado (ej. "1.234").
      */
     fmt(n)    { return new Intl.NumberFormat('es-AR').format(n || 0); }
+    fmtDate(d) {
+        if (!d) return '—';
+        const [y, m, day] = d.split('-');
+        return `${day}/${m}/${y}`;
+    }
 
     moKpiTooltip(section, key) {
         const f = n => this.fmt(n);

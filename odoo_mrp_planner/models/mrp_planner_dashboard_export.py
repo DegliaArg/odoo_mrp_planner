@@ -191,12 +191,20 @@ class MrpPlannerDashboardExport(models.TransientModel):
                 break
             page += 1
 
+        def _fmt_date(d):
+            # 'YYYY-MM-DD' (fecha local ya calculada en get_comparison_data) → 'DD/MM/YYYY'.
+            if not d:
+                return ''
+            y, m, day = d.split('-')
+            return f'{day}/{m}/{y}'
+
         rows = []
         for it in items:
             pct = it.get('pct')
             rows.append({
                 'product':      it['product'],
                 'uom':          it.get('uom') or '',
+                'last_date':    _fmt_date(it.get('last_date')),
                 'planned_qty':  it['planned_qty'],
                 'produced_qty': it['produced_qty'],
                 'pct':          's/plan' if pct is None else pct,
@@ -204,6 +212,7 @@ class MrpPlannerDashboardExport(models.TransientModel):
         columns = [
             {'header': 'Producto',      'key': 'product'},
             {'header': 'UdM',           'key': 'uom'},
+            {'header': 'Fecha',         'key': 'last_date'},
             {'header': 'Programado',    'key': 'planned_qty',  'number': True},
             {'header': 'Producido',     'key': 'produced_qty', 'number': True},
             {'header': '% Cumplimiento', 'key': 'pct'},

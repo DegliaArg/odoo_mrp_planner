@@ -653,12 +653,17 @@ class MrpPlannerDashboardMo(models.TransientModel):
 
         # Ordenamiento por campo solicitado
         _sort_map = {'product': 'product', 'planned_qty': 'planned_qty',
-                     'produced_qty': 'produced_qty', 'pct': 'pct'}
+                     'produced_qty': 'produced_qty', 'pct': 'pct',
+                     'last_date': 'last_date'}
         sf = _sort_map.get(sort_field)
         if sf:
             reverse = sort_dir != 'asc'
             if sf == 'product':
                 items = sorted(items, key=lambda x: (x.get('product') or '').lower(), reverse=reverse)
+            elif sf == 'last_date':
+                # ISO 'YYYY-MM-DD' ordena cronológicamente como texto; sin fecha ('')
+                # cae al principio en asc.
+                items = sorted(items, key=lambda x: x.get('last_date') or '', reverse=reverse)
             else:
                 items = sorted(items, key=lambda x: x.get(sf) or 0, reverse=reverse)
 

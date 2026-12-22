@@ -24,7 +24,7 @@ import { Component, useState, onMounted, onPatched, onWillUnmount, useRef } from
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
 import { loadBundle } from "@web/core/assets";
-import { fmt, fmtPct, sortIcon } from "@odoo_mrp_planner/js/forecast_formatters";
+import { fmt, fmtPct, fmtDate, sortIcon } from "@odoo_mrp_planner/js/forecast_formatters";
 import { downloadExcelXml } from "@odoo_mrp_planner/js/planner_export";
 import { PlannerSearchBar } from "@odoo_mrp_planner/js/planner_search_bar";
 import { sortRows, buildGroupTabs, resolveActiveGroup, pageSlice, makePager, applyNumericFilters } from "@odoo_mrp_planner/js/planner_table";
@@ -97,6 +97,7 @@ const OF_NUM_COLS = [
 const CMP_COLS = [
     { key: "name",       label: "Producto",   width: 240, fixed: true, align: "start" },
     { key: "uom",        label: "UdM",        width:  80, align: "center" },
+    { key: "fecha",      label: "Fecha",      width: 110, align: "center" },
     { key: "programado", label: "Programado", width: 120, align: "center" },
     { key: "producido",  label: "Producido",  width: 120, align: "center" },
     { key: "desvio",     label: "Desvío",     width: 110, align: "center" },
@@ -1217,6 +1218,13 @@ class ProductionAnalysisWidget extends Component {
                     if (method === 'bias')       return "Sesgo del plan por producto: (producido − programado) ÷ programado × 100. Positivo = sobreproducción · Negativo = sub-producción. Clic para ordenar.";
                     return "Exactitud del plan por producto: 100 − |producido − programado| ÷ programado × 100. Penaliza tanto el exceso como el faltante. Clic para ordenar.";
                 }
+                if (col.key === "fecha") {
+                    const mode = this.state.moDateMode || "finish_date";
+                    const base = mode === "start_date"
+                        ? "fecha de inicio"
+                        : (mode === "finish_date" ? "fecha de fin (cierre)" : "fecha de fin, o de inicio si no hay cierre");
+                    return `Última ${base} entre las OFs del producto en el período (una fila agrupa varias OFs). Sigue el modo de fechas configurado. Clic en el encabezado para ordenar.`;
+                }
                 const t = {
                     name: "Producto fabricado. El botón abre sus OFs del período.",
                     uom: "Unidad de medida.",
@@ -1228,6 +1236,7 @@ class ProductionAnalysisWidget extends Component {
             },
             cellValue: (row, key) => {
                 if (key === "precision") return row.precision === null || row.precision === undefined ? "s/plan" : fmtPct(row.precision);
+                if (key === "fecha") return fmtDate(row.fecha);
                 if (["programado", "producido", "desvio"].includes(key)) return fmt(row[key]);
                 return row[key] || "—";
             },
